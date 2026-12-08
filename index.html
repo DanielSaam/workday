@@ -101,6 +101,10 @@
             <button type="button" class="icon" data-aktion="loeschen" aria-label="Löschen" title="Löschen">✕</button>
           </span>
         </div>
+        <div class="row ort-anlage">
+          <input class="ort" type="text" list="dl-ort" autocomplete="off" placeholder="Örtlichkeit" aria-label="Örtlichkeit" />
+          <input class="anlage" type="text" list="dl-anlage" autocomplete="off" placeholder="Anlage" aria-label="Anlage" />
+        </div>
         <div class="row">
           <label class="field">
             <span>Wegezeit <em class="zeit z-weg"></em></span>
@@ -157,6 +161,7 @@
         <h2 id="dlg-verlauf-titel">Verlauf</h2>
         <button type="button" class="icon" data-schliessen aria-label="Schließen" title="Schließen">✕</button>
       </div>
+      <input id="verlauf-suche" type="search" class="suche" placeholder="Suchen: Örtlichkeit, Anlage, Auftragsnr., NI01 …" aria-label="Verlauf durchsuchen" />
       <div id="verlauf-liste" class="verlauf"></div>
     </dialog>
 
@@ -177,6 +182,8 @@
       <p class="hinweis">Soll-Arbeitszeit inkl. Wege, ohne Pausen. Leer oder 0 blendet den Vergleich aus. Angaben ohne Komma unter 24 gelten als Stunden.</p>
     </dialog>
 
+    <datalist id="dl-ort"></datalist>
+    <datalist id="dl-anlage"></datalist>
     <div id="toast" class="toast" role="status" hidden><span></span><button type="button">Rückgängig</button></div>
     <script type="module" src="/src/web/main.ts"></script>
   </body>

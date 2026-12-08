@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { berechneTag, dauer, leseDauer, leseUhrzeit, uhrzeit, verschiebeDatum, datumLang, type Tag } from '../src/core/zeit';
-import { alsCsv, fuehreZusammen, leereDaten, leseDaten } from '../src/core/daten';
+import { alsCsv, fuehreZusammen, leereDaten, leseDaten, treffer, vorschlaege } from '../src/core/daten';
 
 const tag: Tag = {
   datum: '2026-12-08',
@@ -8,9 +8,9 @@ const tag: Tag = {
   rueckweg: 20,
   notiz: '',
   eintraege: [
-    { id: 'a', typ: 'auftrag', art: 'NI01', nummer: '4711', wege: 25, arbeit: 90, notiz: '' },
+    { id: 'a', typ: 'auftrag', art: 'NI01', nummer: '4711', ort: 'Werk Nord', anlage: 'Pumpe P3', wege: 25, arbeit: 90, notiz: '' },
     { id: 'p', typ: 'pause', dauer: 30, notiz: '' },
-    { id: 'b', typ: 'auftrag', art: 'NI02', nummer: '4712', wege: 15, arbeit: 120, notiz: 'Pumpe getauscht' },
+    { id: 'b', typ: 'auftrag', art: 'NI02', nummer: '4712', ort: 'Werk Süd', anlage: 'Lüftung Halle 2', wege: 15, arbeit: 120, notiz: 'Pumpe getauscht' },
   ],
 };
 
@@ -95,7 +95,24 @@ describe('Daten', () => {
     const d = leereDaten();
     d.tage[tag.datum] = { ...tag, notiz: 'a; b' };
     const csv = alsCsv(d);
-    expect(csv).toContain('08.12.2026;1;Auftrag;NI01;4711;07:00;07:25;25;07:25;08:55;90;');
+    expect(csv).toContain('08.12.2026;1;Auftrag;NI01;4711;Werk Nord;Pumpe P3;07:00;07:25;25;07:25;08:55;90;');
     expect(csv).toContain('"a; b"');
+  });
+
+  it('alte Sicherungen ohne Örtlichkeit/Anlage bleiben lesbar', () => {
+    const alt = '{"version":1,"tage":{"2026-12-08":{"start":420,"rueckweg":0,"notiz":"","eintraege":[{"id":"a","typ":"auftrag","art":"NI01","nummer":"1","wege":5,"arbeit":10,"notiz":""}]}}}';
+    const e = leseDaten(alt).tage['2026-12-08'].eintraege[0];
+    expect(e).toMatchObject({ ort: '', anlage: '', nummer: '1' });
+  });
+
+  it('Vorschläge und Suche', () => {
+    const d = leereDaten();
+    d.tage[tag.datum] = tag;
+    d.tage['2026-12-09'] = { ...tag, datum: '2026-12-09', eintraege: [tag.eintraege[0]] };
+    expect(vorschlaege(d, 'ort')).toEqual(['Werk Nord', 'Werk Süd']);
+    expect(treffer(tag, '')).toBeNull();
+    expect(treffer(tag, 'p3')!.map((e) => e.id)).toEqual(['a']);
+    expect(treffer(tag, 'werk ni02')!.map((e) => e.id)).toEqual(['b']);
+    expect(treffer(tag, 'gibtsnicht')).toEqual([]);
   });
 });

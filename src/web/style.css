@@ -317,6 +317,20 @@ textarea {
 .z-pause {
   color: var(--pause);
 }
+.ort-anlage {
+  margin-bottom: 10px;
+}
+.ort-anlage input {
+  flex: 1 1 160px;
+}
+.suche {
+  width: 100%;
+  margin-top: 12px;
+}
+.verlauf .treffer {
+  display: block;
+  color: var(--text);
+}
 .eintrag .notiz {
   width: 100%;
 }

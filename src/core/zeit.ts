@@ -10,6 +10,10 @@ export type Eintrag =
       typ: 'auftrag';
       art: string;
       nummer: string;
+      /** Örtlichkeit, z. B. Standort/Gebäude */
+      ort: string;
+      /** Anlage, z. B. Pumpe P3, Lüftung Halle 2 */
+      anlage: string;
       /** Wegezeit in Minuten (Fahrt zum Auftragsort) */
       wege: number;
       /** Arbeitszeit vor Ort in Minuten */

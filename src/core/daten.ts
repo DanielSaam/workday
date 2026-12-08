@@ -66,7 +66,7 @@ function pruefeEintrag(v: unknown): Eintrag | null {
   const id = typeof o.id === 'string' && o.id ? o.id : neueId();
   if (o.typ === 'pause') return istZahl(o.dauer) ? { id, typ: 'pause', dauer: Math.round(o.dauer), notiz: text(o.notiz) } : null;
   if (o.typ === 'auftrag' && istZahl(o.wege) && istZahl(o.arbeit)) {
-    return { id, typ: 'auftrag', art: text(o.art), nummer: text(o.nummer), wege: Math.round(o.wege), arbeit: Math.round(o.arbeit), notiz: text(o.notiz) };
+    return { id, typ: 'auftrag', art: text(o.art), nummer: text(o.nummer), ort: text(o.ort), anlage: text(o.anlage), wege: Math.round(o.wege), arbeit: Math.round(o.arbeit), notiz: text(o.notiz) };
   }
   return null;
 }
@@ -136,7 +136,7 @@ const csvFeld = (s: string | number) => {
 
 /** CSV (Semikolon, für Excel auf Deutsch): eine Zeile je Eintrag, Zeiten als hh:mm. */
 export function alsCsv(daten: Daten, von?: string, bis?: string): string {
-  const kopf = ['Datum', 'Nr.', 'Typ', 'Auftragsart', 'Auftragsnummer', 'Fahrt von', 'Fahrt bis', 'Wegezeit (min)', 'Arbeit von', 'Arbeit bis', 'Arbeitszeit (min)', 'Notiz'];
+  const kopf = ['Datum', 'Nr.', 'Typ', 'Auftragsart', 'Auftragsnummer', 'Örtlichkeit', 'Anlage', 'Fahrt von', 'Fahrt bis', 'Wegezeit (min)', 'Arbeit von', 'Arbeit bis', 'Arbeitszeit (min)', 'Notiz'];
   const zeilen = [kopf];
   const daten_ = Object.keys(daten.tage)
     .filter((k) => (!von || k >= von) && (!bis || k <= bis))
@@ -147,13 +147,46 @@ export function alsCsv(daten: Daten, von?: string, bis?: string): string {
     tag.eintraege.forEach((e, i) => {
       const z = r.eintraege[i];
       if (e.typ === 'auftrag') {
-        zeilen.push([datumKurz(k), String(i + 1), 'Auftrag', e.art, e.nummer, uhrzeit(z.weg!.von), uhrzeit(z.weg!.bis), String(e.wege), uhrzeit(z.haupt.von), uhrzeit(z.haupt.bis), String(e.arbeit), e.notiz]);
+        zeilen.push([datumKurz(k), String(i + 1), 'Auftrag', e.art, e.nummer, e.ort, e.anlage, uhrzeit(z.weg!.von), uhrzeit(z.weg!.bis), String(e.wege), uhrzeit(z.haupt.von), uhrzeit(z.haupt.bis), String(e.arbeit), e.notiz]);
       } else {
-        zeilen.push([datumKurz(k), String(i + 1), 'Pause', '', '', '', '', '', uhrzeit(z.haupt.von), uhrzeit(z.haupt.bis), String(e.dauer), e.notiz]);
+        zeilen.push([datumKurz(k), String(i + 1), 'Pause', '', '', '', '', '', '', '', uhrzeit(z.haupt.von), uhrzeit(z.haupt.bis), String(e.dauer), e.notiz]);
       }
     });
-    if (r.rueckweg) zeilen.push([datumKurz(k), '', 'Rückweg', '', '', uhrzeit(r.rueckweg.von), uhrzeit(r.rueckweg.bis), String(tag.rueckweg), '', '', '', '']);
-    zeilen.push([datumKurz(k), '', 'Tag', '', '', uhrzeit(tag.start), uhrzeit(r.feierabend), String(r.summeWege), '', '', String(r.summeArbeit), tag.notiz]);
+    if (r.rueckweg) zeilen.push([datumKurz(k), '', 'Rückweg', '', '', '', '', uhrzeit(r.rueckweg.von), uhrzeit(r.rueckweg.bis), String(tag.rueckweg), '', '', '', '']);
+    zeilen.push([datumKurz(k), '', 'Tag', '', '', '', '', uhrzeit(tag.start), uhrzeit(r.feierabend), String(r.summeWege), '', '', String(r.summeArbeit), tag.notiz]);
   }
   return '﻿' + zeilen.map((z) => z.map(csvFeld).join(';')).join('\r\n') + '\r\n';
+}
+
+/** Bisher verwendete Werte eines Auftragsfelds, häufigste zuerst (für Vorschläge beim Tippen). */
+export function vorschlaege(daten: Daten, feld: 'ort' | 'anlage' | 'nummer'): string[] {
+  const zaehler = new Map<string, number>();
+  for (const tag of Object.values(daten.tage)) {
+    for (const e of tag.eintraege) {
+      if (e.typ !== 'auftrag') continue;
+      const v = e[feld].trim();
+      if (v) zaehler.set(v, (zaehler.get(v) ?? 0) + 1);
+    }
+  }
+  return [...zaehler].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'de')).map(([v]) => v);
+}
+
+/** Text eines Auftrags, in dem die Suche im Verlauf sucht */
+export function suchtext(e: Eintrag): string {
+  return e.typ === 'auftrag' ? [e.art, e.nummer, e.ort, e.anlage, e.notiz].join(' ').toLowerCase() : '';
+}
+
+/**
+ * Aufträge eines Tages, die zur Suche passen (alle Wörter müssen vorkommen).
+ * Leere Suche → null (= kein Filter).
+ */
+export function treffer(tag: Tag, suche: string): Eintrag[] | null {
+  const woerter = suche.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!woerter.length) return null;
+  const tagText = tag.notiz.toLowerCase();
+  return tag.eintraege.filter((e) => {
+    if (e.typ !== 'auftrag') return false;
+    const t = suchtext(e) + ' ' + tagText;
+    return woerter.every((w) => t.includes(w));
+  });
 }

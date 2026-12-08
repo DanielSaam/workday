@@ -1,4 +1,4 @@
-import { alsCsv, fuehreZusammen, leseDaten, neueId, neuerTag, tagIstLeer } from '../core/daten';
+import { alsCsv, fuehreZusammen, leseDaten, neueId, neuerTag, tagIstLeer, treffer, vorschlaege } from '../core/daten';
 import {
   berechneTag,
   datumKey,
@@ -150,7 +150,15 @@ function artOptionen(select: HTMLSelectElement, wert: string) {
   select.value = wert;
 }
 
+/** Vorschläge für Örtlichkeit und Anlage aus allen bisherigen Aufträgen */
+function fuelleVorschlaege() {
+  for (const feld of ['ort', 'anlage'] as const) {
+    $(`#dl-${feld}`).replaceChildren(...vorschlaege(daten, feld).slice(0, 200).map((v) => new Option(v)));
+  }
+}
+
 function renderEintraege() {
+  fuelleVorschlaege();
   liste.replaceChildren();
   tag.eintraege.forEach((e, i) => {
     const tpl = $<HTMLTemplateElement>(e.typ === 'auftrag' ? '#tpl-auftrag' : '#tpl-pause');
@@ -170,6 +178,16 @@ function renderEintraege() {
         e.nummer = nr.value.trim();
         aenderung();
       });
+      for (const feld of ['ort', 'anlage'] as const) {
+        const inp = $<HTMLInputElement>(`.${feld}`, li);
+        inp.value = e[feld];
+        inp.addEventListener('input', () => {
+          e[feld] = inp.value.trim();
+          aenderung();
+        });
+        // Vorschlagsliste erst beim Verlassen auffrischen, damit sie beim Tippen nicht springt
+        inp.addEventListener('change', fuelleVorschlaege);
+      }
       bindeDauer($<HTMLInputElement>('.wege', li), () => e.wege, (v) => (e.wege = v));
       bindeDauer($<HTMLInputElement>('.arbeit', li), () => e.arbeit, (v) => (e.arbeit = v));
     } else {
@@ -223,7 +241,7 @@ $('#btn-auftrag').addEventListener('click', () => {
   // Auftragsart vom letzten Auftrag übernehmen, sonst die erste der Liste
   const letzter = [...tag.eintraege].reverse().find((x) => x.typ === 'auftrag');
   const art = letzter?.typ === 'auftrag' ? letzter.art : (daten.einstellungen.auftragsarten[0]?.code ?? '');
-  neuerEintrag({ id: neueId(), typ: 'auftrag', art, nummer: '', wege: 0, arbeit: 0, notiz: '' });
+  neuerEintrag({ id: neueId(), typ: 'auftrag', art, nummer: '', ort: '', anlage: '', wege: 0, arbeit: 0, notiz: '' });
 });
 $('#btn-pause').addEventListener('click', () => neuerEintrag({ id: neueId(), typ: 'pause', dauer: 30, notiz: '' }));
 
@@ -359,18 +377,25 @@ for (const d of document.querySelectorAll<HTMLDialogElement>('dialog')) {
 // Verlauf
 const MONATE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 
-$('#btn-verlauf').addEventListener('click', () => {
+const verlaufSuche = $<HTMLInputElement>('#verlauf-suche');
+
+function auftragText(e: Eintrag) {
+  return e.typ === 'auftrag' ? [[e.art, e.nummer].filter(Boolean).join(' '), e.ort, e.anlage].filter(Boolean).join(' · ') : '';
+}
+
+function renderVerlauf() {
   const box = $('#verlauf-liste');
   box.replaceChildren();
-  const tage = Object.keys(daten.tage).sort().reverse();
-  if (!tage.length) {
-    box.innerHTML = '<p class="leer">Noch keine Tage gespeichert.</p>';
-  }
+  const suche = verlaufSuche.value;
   let monat = '';
   let summe: HTMLElement | null = null;
   let mSumme = 0;
-  for (const k of tage) {
+  let anzahl = 0;
+  for (const k of Object.keys(daten.tage).sort().reverse()) {
     const t = daten.tage[k];
+    const passend = treffer(t, suche);
+    if (passend && !passend.length) continue;
+    anzahl++;
     const r = berechneTag(t);
     if (k.slice(0, 7) !== monat) {
       monat = k.slice(0, 7);
@@ -381,22 +406,45 @@ $('#btn-verlauf').addEventListener('click', () => {
       h.append(summe);
       box.append(h);
     }
-    mSumme += r.gesamt;
-    summe!.textContent = `${dauer(mSumme)}`;
+    // Mit Suche: nur die Zeit der passenden Aufträge (Weg + Arbeit) zählen
+    const zeit = passend ? passend.reduce((s, e) => s + (e.typ === 'auftrag' ? e.wege + e.arbeit : 0), 0) : r.gesamt;
+    mSumme += zeit;
+    summe!.textContent = passend ? `${dauer(mSumme)} (Treffer)` : dauer(mSumme);
     const auftraege = t.eintraege.filter((e) => e.typ === 'auftrag');
     const b = document.createElement('button');
     b.type = 'button';
-    const nummern = auftraege.map((a) => (a.typ === 'auftrag' ? [a.art, a.nummer].filter(Boolean).join(' ') : '')).join(', ');
-    b.innerHTML = `<strong></strong><span></span><small></small>`;
+    b.innerHTML = '<strong></strong><span></span><small></small>';
     b.children[0].textContent = datumLang(k);
-    b.children[1].textContent = `${uhrzeit(t.start)}–${uhrzeit(r.feierabend)} · ${dauer(r.gesamt)}`;
-    b.children[2].textContent = `${auftraege.length} ${auftraege.length === 1 ? 'Auftrag' : 'Aufträge'}${nummern ? `: ${nummern}` : ''}${t.notiz ? ` · ${t.notiz}` : ''}`;
+    b.children[1].textContent = passend ? dauer(zeit) : `${uhrzeit(t.start)}–${uhrzeit(r.feierabend)} · ${dauer(r.gesamt)}`;
+    const klein = b.children[2];
+    if (passend) {
+      for (const e of passend) {
+        const z = document.createElement('span');
+        z.className = 'treffer';
+        z.textContent = `${auftragText(e)}${e.typ === 'auftrag' && e.notiz ? ` – ${e.notiz}` : ''}`;
+        klein.append(z);
+      }
+    } else {
+      const liste = auftraege.map(auftragText).filter(Boolean).join(', ');
+      klein.textContent = `${auftraege.length} ${auftraege.length === 1 ? 'Auftrag' : 'Aufträge'}${liste ? `: ${liste}` : ''}${t.notiz ? ` · ${t.notiz}` : ''}`;
+    }
     b.addEventListener('click', () => {
       $<HTMLDialogElement>('#dlg-verlauf').close();
       wechsleZu(k);
     });
     box.append(b);
   }
+  if (!anzahl) {
+    const p = document.createElement('p');
+    p.className = 'leer';
+    p.textContent = suche.trim() ? 'Keine Aufträge gefunden.' : 'Noch keine Tage gespeichert.';
+    box.append(p);
+  }
+}
+
+verlaufSuche.addEventListener('input', renderVerlauf);
+$('#btn-verlauf').addEventListener('click', () => {
+  renderVerlauf();
   $<HTMLDialogElement>('#dlg-verlauf').showModal();
 });
 

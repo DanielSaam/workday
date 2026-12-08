@@ -10,7 +10,8 @@ lässt sich als App installieren und funktioniert nach dem ersten Aufruf auch of
 - **Datum** oben wählen (‹ › oder auf das Datum tippen, „Heute“ springt zurück).
 - **Arbeitsbeginn** festlegen. Neue Tage starten mit der Vorgabe aus den Einstellungen.
 - **+ Auftrag** legt einen Auftrag an: Auftragsart (NI01, NI02 …), Auftragsnummer,
-  Wegezeit (Fahrt zum Auftragsort) und Arbeitszeit vor Ort, dazu eine Notiz.
+  Örtlichkeit, Anlage, Wegezeit (Fahrt zum Auftragsort) und Arbeitszeit vor Ort, dazu eine
+  Notiz. Für Örtlichkeit und Anlage schlägt die App beim Tippen frühere Einträge vor.
 - **+ Pause** fügt eine Pause an der Stelle im Ablauf ein (mit ↑ ↓ verschiebbar).
 - **Rückweg** ist die Fahrt nach dem letzten Auftrag (zum Betrieb / nach Hause).
 - Jeder Eintrag beginnt, wenn der vorige endet. Neben „Wegezeit“ und „Arbeitszeit“ stehen die
@@ -20,7 +21,10 @@ lässt sich als App installieren und funktioniert nach dem ersten Aufruf auch of
 Zeiten tippt man als Minuten (`45`), Stunden mit Komma (`1,5`) oder als `1:30`; die − / +
 Knöpfe ändern in 5- bzw. 15-Minuten-Schritten. Löschen lässt sich kurz rückgängig machen.
 
-**Verlauf** listet alle gespeicherten Tage mit Beginn, Feierabend und Monatssumme.
+**Verlauf** listet alle gespeicherten Tage mit Beginn, Feierabend und Monatssumme. Das
+Suchfeld filtert nach Örtlichkeit, Anlage, Auftragsnummer, Auftragsart und Notizen (alle
+Wörter müssen passen, z. B. `halle 3 pumpe`); die Summen zählen dann nur die passenden
+Aufträge.
 
 **Menü:** Einstellungen (Auftragsarten bearbeiten, Vorgaben für Arbeitsbeginn, Rückweg,
 Soll-Arbeitszeit), Sicherung exportieren/importieren (JSON), Monat als CSV für Excel,
