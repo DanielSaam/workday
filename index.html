@@ -17,6 +17,7 @@
       <span class="subtitle">Aufträge, Wege- und Arbeitszeit</span>
       <div class="spacer"></div>
       <button id="btn-sync" type="button" class="sync-status" title="Jetzt abgleichen" hidden>☁ <span></span></button>
+      <button id="btn-bereitschaft" type="button" class="btn-bereitschaft" title="Bereitschaftsdienst erfassen und auswerten">🔔 <span>Bereitschaft</span></button>
       <button id="btn-verlauf" type="button" title="Alle gespeicherten Tage">Verlauf</button>
       <details class="menu" id="menu">
         <summary class="button" aria-label="Menü">☰ Menü</summary>
@@ -25,6 +26,7 @@
           <button id="btn-export" type="button" role="menuitem">Sicherung exportieren (JSON)</button>
           <label class="button" role="menuitem">Sicherung importieren…<input id="file-import" type="file" accept=".json,application/json" hidden /></label>
           <button id="btn-csv" type="button" role="menuitem">Monat als CSV (Excel)</button>
+          <button id="btn-bs-csv-menu" type="button" role="menuitem">Bereitschaft des Monats als CSV</button>
           <button id="btn-tag-loeschen" type="button" role="menuitem" class="danger-text">Diesen Tag löschen</button>
         </div>
       </details>
@@ -41,6 +43,7 @@
     </nav>
 
     <main>
+      <div id="bs-hinweis" class="bs-hinweis" hidden></div>
       <section class="card tag">
         <div class="row">
           <label class="field">
@@ -218,6 +221,118 @@ HEADERS = Content-Type,User-Agent,Authorization</pre>
           selben Tag auf zwei Geräten gilt die zuletzt gemachte Änderung.</p>
       </details>
     </dialog>
+
+    <dialog id="dlg-bereitschaft" class="dialog" aria-labelledby="dlg-bs-titel">
+      <div class="dialog-kopf">
+        <h2 id="dlg-bs-titel">🔔 Bereitschaft</h2>
+        <button type="button" class="icon" data-schliessen aria-label="Schließen" title="Schließen">✕</button>
+      </div>
+      <nav class="bs-monat" aria-label="Monat">
+        <button id="bs-prev" type="button" class="icon" aria-label="Vorheriger Monat" title="Vorheriger Monat">‹</button>
+        <strong id="bs-monat-text"></strong>
+        <button id="bs-next" type="button" class="icon" aria-label="Nächster Monat" title="Nächster Monat">›</button>
+      </nav>
+      <dl class="bs-summen" id="bs-summen">
+        <div><dt>Bereitschaft</dt><dd id="bs-s-gesamt"></dd></div>
+        <div><dt>davon Mo–Fr</dt><dd id="bs-s-werktag"></dd></div>
+        <div><dt>davon Sa/So</dt><dd id="bs-s-wochenende"></dd></div>
+        <div><dt>Einsätze</dt><dd id="bs-s-anzahl"></dd></div>
+        <div><dt>Wege</dt><dd id="bs-s-wege"></dd></div>
+        <div><dt>Arbeit</dt><dd id="bs-s-arbeit"></dd></div>
+        <div><dt>Einsatzzeit</dt><dd id="bs-s-einsatz"></dd></div>
+      </dl>
+      <div id="bs-liste" class="verlauf bs-liste"></div>
+      <div class="dialog-buttons">
+        <button id="btn-bs-neu" type="button" class="primary">+ Neue Bereitschaft</button>
+        <button id="btn-bs-csv" type="button">Monat als CSV</button>
+      </div>
+      <p class="hinweis">
+        Die Bereitschaft wird getrennt vom Arbeitstag gezählt. Stunden werden auf den Monat aufgeteilt, in dem sie liegen; Einsätze zählen
+        im Monat ihres Beginns. Einsatzzeit = Hinweg + Arbeit + Rückweg.
+      </p>
+    </dialog>
+
+    <dialog id="dlg-bs-edit" class="dialog" aria-labelledby="dlg-bs-edit-titel">
+      <div class="dialog-kopf">
+        <h2 id="dlg-bs-edit-titel">Bereitschaft</h2>
+        <button type="button" class="icon" data-schliessen aria-label="Schließen" title="Schließen">✕</button>
+      </div>
+      <div class="row">
+        <label class="field"><span>Beginn</span><input id="bs-beginn" type="datetime-local" step="300" /></label>
+        <label class="field"><span>Ende</span><input id="bs-ende" type="datetime-local" step="300" /></label>
+      </div>
+      <p id="bs-dauer" class="bs-dauer"></p>
+      <label class="field">
+        <span>Notiz zur Bereitschaft</span>
+        <textarea id="bs-notiz" rows="1" placeholder="z. B. Bereitschaftshandy, Fahrzeug, Vertretung"></textarea>
+      </label>
+      <h3>Einsätze</h3>
+      <ol id="bs-einsaetze" class="eintraege"></ol>
+      <p id="bs-keine" class="hinweis">Noch keine Einsätze – gut so.</p>
+      <div class="add-buttons">
+        <button id="btn-einsatz" type="button" class="primary">+ Einsatz</button>
+      </div>
+      <dl class="bs-summen" id="bs-e-summen">
+        <div><dt>Einsätze</dt><dd id="bs-e-anzahl"></dd></div>
+        <div><dt>Wege</dt><dd id="bs-e-wege"></dd></div>
+        <div><dt>Arbeit</dt><dd id="bs-e-arbeit"></dd></div>
+        <div><dt>Einsatzzeit</dt><dd id="bs-e-gesamt"></dd></div>
+      </dl>
+      <div class="dialog-buttons">
+        <button id="btn-bs-fertig" type="button" class="primary">Fertig</button>
+        <button id="btn-bs-loeschen" type="button" class="danger-text">Bereitschaft löschen</button>
+      </div>
+    </dialog>
+
+    <template id="tpl-einsatz">
+      <li class="card eintrag auftrag einsatz">
+        <div class="eintrag-kopf">
+          <span class="nr"></span>
+          <select class="art" aria-label="Auftragsart"></select>
+          <input class="nummer" type="text" inputmode="numeric" autocomplete="off" placeholder="Auftragsnummer" aria-label="Auftragsnummer" />
+          <span class="aktionen">
+            <button type="button" class="icon" data-aktion="loeschen" aria-label="Einsatz löschen" title="Einsatz löschen">✕</button>
+          </span>
+        </div>
+        <div class="row">
+          <label class="field"><span>Alarm / Abfahrt <em class="warnung"></em></span><input class="beginn" type="datetime-local" step="300" /></label>
+        </div>
+        <div class="row ort-anlage">
+          <input class="ort" type="text" list="dl-ort" autocomplete="off" placeholder="Örtlichkeit" aria-label="Örtlichkeit" />
+          <input class="anlage" type="text" list="dl-anlage" autocomplete="off" placeholder="Anlage" aria-label="Anlage" />
+        </div>
+        <div class="row">
+          <label class="field">
+            <span>Hinweg <em class="zeit z-weg"></em></span>
+            <span class="dauer-eingabe">
+              <button type="button" class="icon" data-schritt="-5" aria-label="5 Minuten weniger">−</button>
+              <input class="wege" type="text" inputmode="decimal" autocomplete="off" placeholder="0" />
+              <span class="einheit">min</span>
+              <button type="button" class="icon" data-schritt="5" aria-label="5 Minuten mehr">+</button>
+            </span>
+          </label>
+          <label class="field">
+            <span>Arbeitszeit <em class="zeit z-arbeit"></em></span>
+            <span class="dauer-eingabe">
+              <button type="button" class="icon" data-schritt="-15" aria-label="15 Minuten weniger">−</button>
+              <input class="arbeit" type="text" inputmode="decimal" autocomplete="off" placeholder="0" />
+              <span class="einheit">min</span>
+              <button type="button" class="icon" data-schritt="15" aria-label="15 Minuten mehr">+</button>
+            </span>
+          </label>
+          <label class="field">
+            <span>Rückweg <em class="zeit z-rueck"></em></span>
+            <span class="dauer-eingabe">
+              <button type="button" class="icon" data-schritt="-5" aria-label="5 Minuten weniger">−</button>
+              <input class="rueckweg" type="text" inputmode="decimal" autocomplete="off" placeholder="0" />
+              <span class="einheit">min</span>
+              <button type="button" class="icon" data-schritt="5" aria-label="5 Minuten mehr">+</button>
+            </span>
+          </label>
+        </div>
+        <textarea class="notiz" rows="1" placeholder="Notiz zum Einsatz (Störung, Maßnahme …)" aria-label="Notiz zum Einsatz"></textarea>
+      </li>
+    </template>
 
     <datalist id="dl-ort"></datalist>
     <datalist id="dl-anlage"></datalist>

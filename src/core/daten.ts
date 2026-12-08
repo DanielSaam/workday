@@ -2,6 +2,7 @@
  * Datenbestand der App: Einstellungen + alle Tage. Prüfen, Zusammenführen, CSV.
  */
 import { berechneTag, datumKurz, uhrzeit, type Eintrag, type Tag } from './zeit';
+import { ZEITPUNKT, type Bereitschaft, type Einsatz } from './bereitschaft';
 
 export interface Auftragsart {
   code: string;
@@ -26,6 +27,10 @@ export interface Daten {
   tage: Record<string, Tag>;
   /** Gelöschte Tage mit Zeitpunkt (ms), damit der Abgleich sie nicht zurückholt */
   geloescht: Record<string, number>;
+  /** Bereitschaftsdienste nach Kennung (fehlt in älteren Sicherungen) */
+  bereitschaften: Record<string, Bereitschaft>;
+  /** Gelöschte Bereitschaften mit Zeitpunkt (ms) */
+  bereitschaftenGeloescht: Record<string, number>;
 }
 
 export const STANDARD_ARTEN: Auftragsart[] = [
@@ -46,6 +51,8 @@ export function leereDaten(): Daten {
     },
     tage: {},
     geloescht: {},
+    bereitschaften: {},
+    bereitschaftenGeloescht: {},
   };
 }
 
@@ -90,6 +97,39 @@ function pruefeTag(datum: string, v: unknown): Tag | null {
   };
 }
 
+function pruefeEinsatz(v: unknown): Einsatz | null {
+  if (!v || typeof v !== 'object') return null;
+  const o = v as Record<string, unknown>;
+  if (typeof o.beginn !== 'string' || !ZEITPUNKT.test(o.beginn)) return null;
+  const zahl = (x: unknown) => (istZahl(x) ? Math.round(x) : 0);
+  return {
+    id: typeof o.id === 'string' && o.id ? o.id : neueId(),
+    beginn: o.beginn,
+    art: text(o.art),
+    nummer: text(o.nummer),
+    ort: text(o.ort),
+    anlage: text(o.anlage),
+    wege: zahl(o.wege),
+    arbeit: zahl(o.arbeit),
+    rueckweg: zahl(o.rueckweg),
+    notiz: text(o.notiz),
+  };
+}
+
+function pruefeBereitschaft(id: string, v: unknown): Bereitschaft | null {
+  if (!id || !v || typeof v !== 'object') return null;
+  const o = v as Record<string, unknown>;
+  if (typeof o.beginn !== 'string' || !ZEITPUNKT.test(o.beginn) || typeof o.ende !== 'string' || !ZEITPUNKT.test(o.ende)) return null;
+  return {
+    id,
+    beginn: o.beginn,
+    ende: o.ende,
+    einsaetze: Array.isArray(o.einsaetze) ? o.einsaetze.map(pruefeEinsatz).filter((e): e is Einsatz => e !== null) : [],
+    notiz: text(o.notiz),
+    ...(istZahl(o.geaendert) ? { geaendert: o.geaendert } : {}),
+  };
+}
+
 /** Liest einen gespeicherten oder importierten Bestand; wirft bei unbrauchbaren Daten. */
 export function leseDaten(json: string): Daten {
   let roh: unknown;
@@ -121,6 +161,15 @@ export function leseDaten(json: string): Daten {
     const t = pruefeTag(datum, v);
     if (t) d.tage[datum] = t;
   }
+  if (o.bereitschaften && typeof o.bereitschaften === 'object') {
+    for (const [id, v] of Object.entries(o.bereitschaften as Record<string, unknown>)) {
+      const b = pruefeBereitschaft(id, v);
+      if (b) d.bereitschaften[id] = b;
+    }
+  }
+  if (o.bereitschaftenGeloescht && typeof o.bereitschaftenGeloescht === 'object') {
+    for (const [id, t] of Object.entries(o.bereitschaftenGeloescht as Record<string, unknown>)) if (istZahl(t)) d.bereitschaftenGeloescht[id] = t;
+  }
   return d;
 }
 
@@ -136,6 +185,10 @@ export function fuehreZusammen(ziel: Daten, quelle: Daten, jetzt = Date.now()): 
     delete ziel.geloescht[datum];
     n++;
   }
+  for (const [id, b] of Object.entries(quelle.bereitschaften)) {
+    ziel.bereitschaften[id] = { ...b, geaendert: jetzt };
+    delete ziel.bereitschaftenGeloescht[id];
+  }
   const codes = new Set(ziel.einstellungen.auftragsarten.map((a) => a.code));
   let neueArt = false;
   for (const a of quelle.einstellungen.auftragsarten) {
@@ -148,7 +201,7 @@ export function fuehreZusammen(ziel: Daten, quelle: Daten, jetzt = Date.now()): 
   return n;
 }
 
-const csvFeld = (s: string | number) => {
+export const csvFeld = (s: string | number) => {
   const t = String(s);
   return /[;"\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
 };
@@ -180,13 +233,15 @@ export function alsCsv(daten: Daten, von?: string, bis?: string): string {
 /** Bisher verwendete Werte eines Auftragsfelds, häufigste zuerst (für Vorschläge beim Tippen). */
 export function vorschlaege(daten: Daten, feld: 'ort' | 'anlage' | 'nummer'): string[] {
   const zaehler = new Map<string, number>();
+  const zaehle = (v: string) => {
+    v = v.trim();
+    if (v) zaehler.set(v, (zaehler.get(v) ?? 0) + 1);
+  };
   for (const tag of Object.values(daten.tage)) {
-    for (const e of tag.eintraege) {
-      if (e.typ !== 'auftrag') continue;
-      const v = e[feld].trim();
-      if (v) zaehler.set(v, (zaehler.get(v) ?? 0) + 1);
-    }
+    for (const e of tag.eintraege) if (e.typ === 'auftrag') zaehle(e[feld]);
   }
+  // Einsätze aus der Bereitschaft liefern ebenfalls Vorschläge
+  for (const b of Object.values(daten.bereitschaften)) for (const e of b.einsaetze) zaehle(e[feld]);
   return [...zaehler].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'de')).map(([v]) => v);
 }
 
@@ -211,33 +266,57 @@ export function treffer(tag: Tag, suche: string): Eintrag[] | null {
 }
 
 /**
- * Abgleich zweier Stände (z. B. Gerät und Server). Pro Tag gewinnt die jüngere Änderung,
- * ebenso bei den Einstellungen. Ein Löschen zählt als Änderung, damit gelöschte Tage
- * nicht von einem anderen Gerät zurückkommen. Bei Gleichstand gewinnt `lokal`.
+ * Abgleich zweier Stände (z. B. Gerät und Server). Pro Tag bzw. pro Bereitschaft gewinnt die
+ * jüngere Änderung, ebenso bei den Einstellungen. Ein Löschen zählt als Änderung, damit
+ * Gelöschtes nicht von einem anderen Gerät zurückkommt. Bei Gleichstand gewinnt `lokal`.
  */
 export function gleicheAb(lokal: Daten, fern: Daten): Daten {
   const out = leereDaten();
   const el = lokal.einstellungen.geaendert ?? 0;
   const ef = fern.einstellungen.geaendert ?? 0;
   out.einstellungen = structuredClone(ef > el ? fern.einstellungen : lokal.einstellungen);
-  const alle = new Set([...Object.keys(lokal.tage), ...Object.keys(fern.tage), ...Object.keys(lokal.geloescht), ...Object.keys(fern.geloescht)]);
-  for (const datum of alle) {
-    type Kandidat = { zeit: number; tag: Tag | null };
-    const kandidaten: Kandidat[] = [];
-    // Reihenfolge = Vorrang bei Gleichstand: lokaler Tag, ferner Tag, Löschungen
-    if (lokal.tage[datum]) kandidaten.push({ zeit: lokal.tage[datum].geaendert ?? 0, tag: lokal.tage[datum] });
-    if (fern.tage[datum]) kandidaten.push({ zeit: fern.tage[datum].geaendert ?? 0, tag: fern.tage[datum] });
-    if (datum in lokal.geloescht) kandidaten.push({ zeit: lokal.geloescht[datum], tag: null });
-    if (datum in fern.geloescht) kandidaten.push({ zeit: fern.geloescht[datum], tag: null });
-    const sieger = kandidaten.reduce((a, b) => (b.zeit > a.zeit ? b : a));
-    if (sieger.tag) out.tage[datum] = structuredClone(sieger.tag);
-    else out.geloescht[datum] = sieger.zeit;
-  }
+  [out.tage, out.geloescht] = gleicheSammlungAb(lokal.tage, lokal.geloescht, fern.tage, fern.geloescht);
+  [out.bereitschaften, out.bereitschaftenGeloescht] = gleicheSammlungAb(lokal.bereitschaften, lokal.bereitschaftenGeloescht, fern.bereitschaften, fern.bereitschaftenGeloescht);
   return out;
+}
+
+function gleicheSammlungAb<T extends { geaendert?: number }>(
+  lokal: Record<string, T>,
+  lokalWeg: Record<string, number>,
+  fern: Record<string, T>,
+  fernWeg: Record<string, number>,
+): [Record<string, T>, Record<string, number>] {
+  const werte: Record<string, T> = {};
+  const weg: Record<string, number> = {};
+  const alle = new Set([...Object.keys(lokal), ...Object.keys(fern), ...Object.keys(lokalWeg), ...Object.keys(fernWeg)]);
+  for (const k of alle) {
+    type Kandidat = { zeit: number; wert: T | null };
+    const kandidaten: Kandidat[] = [];
+    // Reihenfolge = Vorrang bei Gleichstand: lokal, fern, Löschungen
+    if (lokal[k]) kandidaten.push({ zeit: lokal[k].geaendert ?? 0, wert: lokal[k] });
+    if (fern[k]) kandidaten.push({ zeit: fern[k].geaendert ?? 0, wert: fern[k] });
+    if (k in lokalWeg) kandidaten.push({ zeit: lokalWeg[k], wert: null });
+    if (k in fernWeg) kandidaten.push({ zeit: fernWeg[k], wert: null });
+    const sieger = kandidaten.reduce((a, b) => (b.zeit > a.zeit ? b : a));
+    if (sieger.wert) werte[k] = structuredClone(sieger.wert);
+    else weg[k] = sieger.zeit;
+  }
+  return [werte, weg];
 }
 
 /** Feste Schreibweise (sortierte Tage), damit gleiche Stände gleichen Text ergeben */
 export function serialisiere(d: Daten): string {
   const sortiert = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => a.localeCompare(b)));
-  return JSON.stringify({ version: d.version, einstellungen: d.einstellungen, tage: sortiert(d.tage), geloescht: sortiert(d.geloescht) }, null, 1);
+  return JSON.stringify(
+    {
+      version: d.version,
+      einstellungen: d.einstellungen,
+      tage: sortiert(d.tage),
+      geloescht: sortiert(d.geloescht),
+      bereitschaften: sortiert(d.bereitschaften),
+      bereitschaftenGeloescht: sortiert(d.bereitschaftenGeloescht),
+    },
+    null,
+    1,
+  );
 }

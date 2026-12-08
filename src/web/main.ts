@@ -1,3 +1,17 @@
+import {
+  alsZeitpunkt,
+  bereitschaftAlsCsv,
+  bereitschaftenAm,
+  bereitschaftsMinuten,
+  berechneEinsatz,
+  neueBereitschaft,
+  uhrzeitText,
+  werteAus,
+  zeitpunktText,
+  ZEITPUNKT,
+  type Bereitschaft,
+  type Einsatz,
+} from '../core/bereitschaft';
 import { alsCsv, fuehreZusammen, gleicheAb, leseDaten, serialisiere, neueId, neuerTag, tagIstLeer, treffer, vorschlaege } from '../core/daten';
 import {
   berechneTag,
@@ -90,7 +104,7 @@ $<HTMLInputElement>('#datum').addEventListener('click', (ev) => {
 // ---------- Dauer-Eingaben ----------
 
 /** Verknüpft ein Dauerfeld mit einem Wert; Änderungen rechnen sofort neu. */
-function bindeDauer(input: HTMLInputElement, lies: () => number, schreib: (v: number) => void) {
+function bindeDauer(input: HTMLInputElement, lies: () => number, schreib: (v: number) => void, geaendert: () => void = aenderung) {
   const einheit = input.parentElement!.querySelector('.einheit');
   const zeigeEinheit = () => {
     if (einheit) einheit.textContent = /:/.test(input.value) ? 'h' : /[.,]|h|std/i.test(input.value) ? '' : 'min';
@@ -103,7 +117,7 @@ function bindeDauer(input: HTMLInputElement, lies: () => number, schreib: (v: nu
     input.classList.toggle('ungueltig', v === null);
     if (v !== null) {
       schreib(v);
-      aenderung();
+      geaendert();
     }
   });
   input.addEventListener('change', () => {
@@ -124,7 +138,7 @@ function bindeDauer(input: HTMLInputElement, lies: () => number, schreib: (v: nu
       input.value = neu ? dauerEingabe(neu) : '';
       input.classList.remove('ungueltig');
       zeigeEinheit();
-      aenderung();
+      geaendert();
     });
   }
 }
@@ -309,6 +323,7 @@ function aenderung() {
 
 function renderAlles() {
   zeigeDatum();
+  renderBsHinweis();
   renderKopf();
   renderEintraege();
   rechne();
@@ -319,6 +334,9 @@ function renderAlles() {
 let toastTimer = 0;
 function meldung(text: string, rueckgaengig?: () => void) {
   const t = $('#toast');
+  // In einen offenen Dialog hängen, sonst liegt die Meldung unter dessen Hintergrund
+  const dialoge = document.querySelectorAll<HTMLDialogElement>('dialog[open]');
+  (dialoge.length ? dialoge[dialoge.length - 1] : document.body).append(t);
   $('span', t).textContent = text;
   const b = $<HTMLButtonElement>('button', t);
   b.hidden = !rueckgaengig;
@@ -364,7 +382,8 @@ $<HTMLInputElement>('#file-import').addEventListener('change', async (ev) => {
     speichereLokal();
     tag = holeTag(aktuell);
     renderAlles();
-    meldung(`${n} ${n === 1 ? 'Tag' : 'Tage'} importiert`, () => {
+    const nb = Object.keys(neu.bereitschaften).length;
+    meldung(`${n} ${n === 1 ? 'Tag' : 'Tage'}${nb ? ` und ${nb} ${nb === 1 ? 'Bereitschaft' : 'Bereitschaften'}` : ''} importiert`, () => {
       Object.assign(daten, vorher);
       speichereLokal();
       tag = holeTag(aktuell);
@@ -629,6 +648,7 @@ async function gleicheJetztAb(): Promise<boolean> {
     } else if (r.lokalGeaendert) {
       fuelleVorschlaege();
     }
+    if (r.lokalGeaendert) bsNachAbgleich();
     zeigeSync(geaendertWaehrenddessen ? 'offen' : 'ok', `Zuletzt abgeglichen ${uhrzeit(new Date().getHours() * 60 + new Date().getMinutes())}`);
     if (geaendertWaehrenddessen) syncNochmal = true;
     return true;
@@ -721,6 +741,323 @@ $('#btn-sync-aus').addEventListener('click', () => {
   zeigeSyncFormular();
   sMeldung.textContent = 'Abgleich ausgeschaltet. Die Daten bleiben auf diesem Gerät und auf dem Server.';
 });
+
+// ---------- Bereitschaft (eigene Ansicht, getrennt vom Arbeitstag) ----------
+
+const dlgBsListe = $<HTMLDialogElement>('#dlg-bereitschaft');
+const dlgBs = $<HTMLDialogElement>('#dlg-bs-edit');
+let bsMonat = aktuell.slice(0, 7);
+/** Bereitschaft, die gerade bearbeitet wird */
+let bs: Bereitschaft | null = null;
+
+function monatsGrenzen(monat: string): [string, string] {
+  const [y, m] = monat.split('-').map(Number);
+  return [`${monat}-01`, `${monat}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`];
+}
+
+function einsatzText(e: Einsatz) {
+  return [[e.art, e.nummer].filter(Boolean).join(' '), e.ort, e.anlage].filter(Boolean).join(' · ');
+}
+
+const anzahlEinsaetze = (n: number) => `${n} ${n === 1 ? 'Einsatz' : 'Einsätze'}`;
+
+/** Hinweis über dem Arbeitstag, wenn an diesem Tag Bereitschaft ist */
+function renderBsHinweis() {
+  const box = $('#bs-hinweis');
+  const liste = bereitschaftenAm(daten, aktuell);
+  box.hidden = !liste.length;
+  box.replaceChildren(
+    ...liste.map((b) => {
+      const knopf = document.createElement('button');
+      knopf.type = 'button';
+      knopf.innerHTML = '<strong>🔔 Bereitschaft</strong><span></span><small></small>';
+      knopf.children[1].textContent = `${zeitpunktText(b.beginn)} – ${zeitpunktText(b.ende)}`;
+      const heute = b.einsaetze.filter((e) => e.beginn.startsWith(aktuell)).length;
+      knopf.children[2].textContent = `${anzahlEinsaetze(b.einsaetze.length)}${heute && heute !== b.einsaetze.length ? `, ${heute} an diesem Tag` : ''} · öffnen`;
+      knopf.addEventListener('click', () => oeffneBs(b.id));
+      return knopf;
+    }),
+  );
+}
+
+function renderBsListe() {
+  const [y, m] = bsMonat.split('-').map(Number);
+  $('#bs-monat-text').textContent = `${MONATE[m - 1]} ${y}`;
+  const [von, bis] = monatsGrenzen(bsMonat);
+  const a = werteAus(daten, von, bis);
+  $('#bs-s-gesamt').textContent = dauer(a.minuten.gesamt);
+  $('#bs-s-werktag').textContent = dauer(a.minuten.werktag);
+  $('#bs-s-wochenende').textContent = dauer(a.minuten.wochenende);
+  $('#bs-s-anzahl').textContent = String(a.einsaetze);
+  $('#bs-s-wege').textContent = dauer(a.wege + a.rueckweg);
+  $('#bs-s-arbeit').textContent = dauer(a.arbeit);
+  $('#bs-s-einsatz').textContent = dauer(a.einsatzzeit);
+  const box = $('#bs-liste');
+  box.replaceChildren();
+  for (const b of a.bereitschaften) {
+    const knopf = document.createElement('button');
+    knopf.type = 'button';
+    knopf.innerHTML = '<strong></strong><span></span><small></small>';
+    knopf.children[0].textContent = `${zeitpunktText(b.beginn)} – ${zeitpunktText(b.ende)}`;
+    knopf.children[1].textContent = dauer(bereitschaftsMinuten(b).gesamt);
+    const liste = b.einsaetze.map(einsatzText).filter(Boolean).join(', ');
+    knopf.children[2].textContent = `${anzahlEinsaetze(b.einsaetze.length)}${liste ? `: ${liste}` : ''}${b.notiz ? ` · ${b.notiz}` : ''}`;
+    knopf.addEventListener('click', () => oeffneBs(b.id));
+    box.append(knopf);
+  }
+  if (!a.bereitschaften.length) {
+    const p = document.createElement('p');
+    p.className = 'leer';
+    p.textContent = 'Keine Bereitschaft in diesem Monat.';
+    box.append(p);
+  }
+}
+
+$('#btn-bereitschaft').addEventListener('click', () => {
+  bsMonat = aktuell.slice(0, 7);
+  renderBsListe();
+  dlgBsListe.showModal();
+});
+$('#bs-prev').addEventListener('click', () => {
+  const [y, m] = bsMonat.split('-').map(Number);
+  bsMonat = datumKey(new Date(y, m - 2, 1)).slice(0, 7);
+  renderBsListe();
+});
+$('#bs-next').addEventListener('click', () => {
+  const [y, m] = bsMonat.split('-').map(Number);
+  bsMonat = datumKey(new Date(y, m, 1)).slice(0, 7);
+  renderBsListe();
+});
+
+function gibBsCsvAus(monat: string) {
+  const [von, bis] = monatsGrenzen(monat);
+  gibDateiAus(`bereitschaft-${monat}.csv`, bereitschaftAlsCsv(daten, von, bis), 'text/csv');
+}
+$('#btn-bs-csv').addEventListener('click', () => gibBsCsvAus(bsMonat));
+$('#btn-bs-csv-menu').addEventListener('click', () => {
+  schliesseMenu();
+  gibBsCsvAus(aktuell.slice(0, 7));
+});
+
+$('#btn-bs-neu').addEventListener('click', () => {
+  // Vorschlag: heute bzw. erster Tag des angezeigten Monats
+  const heute = datumKey(new Date());
+  const datum = heute.startsWith(bsMonat) ? heute : `${bsMonat}-01`;
+  bs = neueBereitschaft(daten, datum, neueId());
+  sichereBs();
+  oeffneBs(bs.id);
+});
+
+/** Speichert die Bereitschaft in Bearbeitung (mit Zeitstempel für den Abgleich) */
+function sichereBs() {
+  if (!bs) return;
+  bs.geaendert = Date.now();
+  daten.bereitschaften[bs.id] = structuredClone(bs);
+  delete daten.bereitschaftenGeloescht[bs.id];
+  speichereLokal();
+  renderBsHinweis();
+}
+
+function bsAenderung() {
+  sichereBs();
+  rechneBs();
+}
+
+function oeffneBs(id: string) {
+  if (!daten.bereitschaften[id]) return;
+  bs = structuredClone(daten.bereitschaften[id]);
+  renderBs();
+  if (!dlgBs.open) dlgBs.showModal();
+}
+
+const bsBeginn = $<HTMLInputElement>('#bs-beginn');
+const bsEnde = $<HTMLInputElement>('#bs-ende');
+const bsNotiz = $<HTMLTextAreaElement>('#bs-notiz');
+const bsListe = $<HTMLOListElement>('#bs-einsaetze');
+
+/** Wert eines datetime-local-Felds; leer/halb getippt → null */
+const leseZeitpunkt = (input: HTMLInputElement) => {
+  const v = input.value.slice(0, 16);
+  return ZEITPUNKT.test(v) ? v : null;
+};
+
+bsBeginn.addEventListener('input', () => {
+  const v = leseZeitpunkt(bsBeginn);
+  if (bs && v) {
+    bs.beginn = v;
+    bsAenderung();
+  }
+});
+bsEnde.addEventListener('input', () => {
+  const v = leseZeitpunkt(bsEnde);
+  if (bs && v) {
+    bs.ende = v;
+    bsAenderung();
+  }
+});
+bsNotiz.addEventListener('input', () => {
+  if (!bs) return;
+  bs.notiz = bsNotiz.value;
+  sichereBs();
+});
+
+function renderBs() {
+  if (!bs) return;
+  bsBeginn.value = bs.beginn;
+  bsEnde.value = bs.ende;
+  bsNotiz.value = bs.notiz;
+  renderEinsaetze();
+  rechneBs();
+}
+
+function renderEinsaetze() {
+  if (!bs) return;
+  const b = bs;
+  fuelleVorschlaege();
+  b.einsaetze.sort((x, y) => x.beginn.localeCompare(y.beginn));
+  bsListe.replaceChildren();
+  $('#bs-keine').hidden = b.einsaetze.length > 0;
+  b.einsaetze.forEach((e, i) => {
+    const li = ($<HTMLTemplateElement>('#tpl-einsatz').content.firstElementChild as HTMLLIElement).cloneNode(true) as HTMLLIElement;
+    li.dataset.id = e.id;
+    $('.nr', li).textContent = String(i + 1);
+    const sel = $<HTMLSelectElement>('.art', li);
+    artOptionen(sel, e.art);
+    sel.addEventListener('change', () => {
+      e.art = sel.value;
+      sichereBs();
+    });
+    const beginn = $<HTMLInputElement>('.beginn', li);
+    beginn.value = e.beginn;
+    beginn.addEventListener('input', () => {
+      const v = leseZeitpunkt(beginn);
+      if (v) {
+        e.beginn = v;
+        bsAenderung();
+      }
+    });
+    for (const feld of ['nummer', 'ort', 'anlage'] as const) {
+      const inp = $<HTMLInputElement>(`.${feld}`, li);
+      inp.value = e[feld];
+      inp.addEventListener('input', () => {
+        e[feld] = inp.value.trim();
+        sichereBs();
+      });
+      if (feld !== 'nummer') inp.addEventListener('change', fuelleVorschlaege);
+    }
+    for (const feld of ['wege', 'arbeit', 'rueckweg'] as const) {
+      bindeDauer($<HTMLInputElement>(`.${feld}`, li), () => e[feld], (v) => (e[feld] = v), bsAenderung);
+    }
+    const notiz = $<HTMLTextAreaElement>('.notiz', li);
+    notiz.value = e.notiz;
+    notiz.addEventListener('input', () => {
+      e.notiz = notiz.value;
+      sichereBs();
+    });
+    $('[data-aktion="loeschen"]', li).addEventListener('click', () => {
+      const vorher = structuredClone(b);
+      b.einsaetze = b.einsaetze.filter((x) => x.id !== e.id);
+      bsAenderung();
+      renderEinsaetze();
+      meldung(`Einsatz ${einsatzText(e) || i + 1} gelöscht`, () => {
+        if (bs?.id !== vorher.id) return;
+        bs = vorher;
+        sichereBs();
+        renderBs();
+      });
+    });
+    bsListe.append(li);
+  });
+}
+
+/** Berechnete Uhrzeiten, Warnungen und Summen aktualisieren, ohne Felder neu aufzubauen */
+function rechneBs() {
+  if (!bs) return;
+  const ok = bs.ende > bs.beginn;
+  bsEnde.classList.toggle('ungueltig', !ok);
+  const m = bereitschaftsMinuten(bs);
+  $('#bs-dauer').textContent = ok
+    ? `Dauer ${dauer(m.gesamt)}${m.wochenende ? ` (Mo–Fr ${dauer(m.werktag)}, Sa/So ${dauer(m.wochenende)})` : ''}`
+    : 'Das Ende liegt vor dem Beginn.';
+  let wege = 0;
+  let arbeit = 0;
+  for (const e of bs.einsaetze) {
+    const li = bsListe.querySelector<HTMLElement>(`[data-id="${e.id}"]`);
+    wege += e.wege + e.rueckweg;
+    arbeit += e.arbeit;
+    if (!li) continue;
+    const z = berechneEinsatz(e);
+    $('.z-weg', li).textContent = e.wege ? `${uhrzeitText(e.beginn, e.beginn)}–${uhrzeitText(z.ankunft, e.beginn)}` : '';
+    $('.z-arbeit', li).textContent = `${uhrzeitText(z.ankunft, e.beginn)}–${uhrzeitText(z.arbeitEnde, e.beginn)}`;
+    $('.z-rueck', li).textContent = e.rueckweg ? `bis ${uhrzeitText(z.zurueck, e.beginn)}` : '';
+    $('.warnung', li).textContent = e.beginn < bs.beginn || e.beginn > bs.ende ? 'außerhalb der Bereitschaft' : '';
+  }
+  $('#bs-e-anzahl').textContent = String(bs.einsaetze.length);
+  $('#bs-e-wege').textContent = dauer(wege);
+  $('#bs-e-arbeit').textContent = dauer(arbeit);
+  $('#bs-e-gesamt').textContent = dauer(wege + arbeit);
+}
+
+$('#btn-einsatz').addEventListener('click', () => {
+  if (!bs) return;
+  const jetzt = new Date();
+  jetzt.setMinutes(Math.floor(jetzt.getMinutes() / 5) * 5);
+  const j = alsZeitpunkt(jetzt);
+  const letzter = [...bs.einsaetze].sort((a, b) => a.beginn.localeCompare(b.beginn)).at(-1);
+  // Während der Bereitschaft: jetzt; sonst nach dem letzten Einsatz bzw. zu Beginn
+  const beginn = j >= bs.beginn && j <= bs.ende ? j : letzter ? berechneEinsatz(letzter).zurueck : bs.beginn;
+  const art = letzter?.art ?? daten.einstellungen.auftragsarten[0]?.code ?? '';
+  const e: Einsatz = { id: neueId(), beginn, art, nummer: '', ort: '', anlage: '', wege: 0, arbeit: 0, rueckweg: 0, notiz: '' };
+  bs.einsaetze.push(e);
+  sichereBs();
+  renderEinsaetze();
+  rechneBs();
+  const li = bsListe.querySelector<HTMLElement>(`[data-id="${e.id}"]`);
+  li?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  li?.querySelector<HTMLInputElement>('.nummer')?.focus({ preventScroll: true });
+});
+
+$('#btn-bs-fertig').addEventListener('click', () => dlgBs.close());
+
+$('#btn-bs-loeschen').addEventListener('click', () => {
+  if (!bs) return;
+  const vorher = structuredClone(bs);
+  daten.bereitschaftenGeloescht[bs.id] = Date.now();
+  delete daten.bereitschaften[bs.id];
+  speichereLokal();
+  dlgBs.close();
+  meldung(`Bereitschaft ${zeitpunktText(vorher.beginn)} gelöscht`, () => {
+    bs = vorher;
+    sichereBs();
+    bs = null;
+    if (dlgBsListe.open) renderBsListe();
+  });
+});
+
+dlgBs.addEventListener('close', () => {
+  bs = null;
+  renderBsHinweis();
+  if (dlgBsListe.open) renderBsListe();
+});
+
+/** Nach dem Abgleich: Ansichten auffrischen; offene Bearbeitung nur, wenn gerade nicht getippt wird */
+function bsNachAbgleich() {
+  renderBsHinweis();
+  if (dlgBsListe.open && !dlgBs.open) renderBsListe();
+  if (!bs || !dlgBs.open) return;
+  const fern = daten.bereitschaften[bs.id];
+  if (!fern) {
+    dlgBs.close();
+    meldung('Diese Bereitschaft wurde auf einem anderen Gerät gelöscht.');
+    return;
+  }
+  const a = document.activeElement;
+  const tipptImDialog = !!a && dlgBs.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName);
+  if (!tipptImDialog && JSON.stringify(fern) !== JSON.stringify(bs)) {
+    bs = structuredClone(fern);
+    renderBs();
+  }
+}
 
 // ---------- Start ----------
 
