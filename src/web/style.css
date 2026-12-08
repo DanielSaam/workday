@@ -745,3 +745,22 @@ textarea {
 .einsatz-summe:empty {
   display: none;
 }
+
+/* Restzeit bis Arbeitsende */
+.rest {
+  font-style: normal;
+  font-weight: 600;
+  margin-left: 4px;
+}
+.rest.offen {
+  color: var(--weg);
+}
+.rest.genau {
+  color: var(--pause);
+}
+.rest.drueber {
+  color: var(--fehler);
+}
+.summe dl div[hidden] {
+  display: none;
+}

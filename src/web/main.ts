@@ -27,6 +27,7 @@ import {
   leseUhrzeit,
   uhrzeit,
   verschiebeDatum,
+  restBisEnde,
   type Eintrag,
   type Tag,
 } from '../core/zeit';
@@ -156,6 +157,15 @@ startInput.addEventListener('input', () => {
     aenderung();
   }
 });
+const endeInput = $<HTMLInputElement>('#ende');
+endeInput.addEventListener('input', () => {
+  // Leeres Feld = kein Arbeitsende
+  const v = endeInput.value.trim() === '' ? undefined : leseUhrzeit(endeInput.value);
+  if (v === null) return;
+  if (v === undefined) delete tag.ende;
+  else tag.ende = v;
+  aenderung();
+});
 const notizInput = $<HTMLTextAreaElement>('#tag-notiz');
 notizInput.addEventListener('input', () => {
   tag.notiz = notizInput.value;
@@ -169,6 +179,7 @@ bindeDauer(
 
 function renderKopf() {
   startInput.value = uhrzeit(tag.start);
+  endeInput.value = tag.ende !== undefined ? uhrzeit(tag.ende) : '';
   notizInput.value = tag.notiz;
   const rw = $<HTMLInputElement>('#rueckweg');
   rw.value = tag.rueckweg ? dauerEingabe(tag.rueckweg) : '';
@@ -308,6 +319,21 @@ function rechne() {
   $('#s-arbeit').textContent = dauer(r.summeArbeit);
   $('#s-pause').textContent = dauer(r.summePause);
   $('#s-gesamt').textContent = dauer(r.gesamt);
+  // Restzeit bis zum geplanten Arbeitsende
+  const rest = restBisEnde(tag, r.feierabend);
+  $('#s-rest-box').hidden = rest === null;
+  const kopf = $('#rest-kopf');
+  if (rest === null) kopf.textContent = '';
+  else {
+    const text = rest > 0 ? `noch ${dauer(rest)}` : rest < 0 ? `${dauer(-rest)} drüber` : 'passt genau';
+    kopf.textContent = text;
+    kopf.className = `rest ${rest > 0 ? 'offen' : rest < 0 ? 'drueber' : 'genau'}`;
+    $('#s-rest-titel').textContent = rest >= 0 ? 'Bis Arbeitsende' : 'Über Arbeitsende';
+    const dd = $('#s-rest');
+    dd.textContent = rest >= 0 ? dauer(rest) : `+${dauer(-rest)}`;
+    dd.className = rest < 0 ? 'minus' : '';
+    dd.title = `Arbeitsende ${uhrzeit(tag.ende!)}`;
+  }
   const soll = daten.einstellungen.sollzeit;
   $('#s-soll-box').hidden = !soll;
   if (soll) {
@@ -541,6 +567,14 @@ $('#btn-art-neu').addEventListener('click', () => {
 const eStart = $<HTMLInputElement>('#e-start');
 const eRueck = $<HTMLInputElement>('#e-rueckweg');
 const eSoll = $<HTMLInputElement>('#e-soll');
+const eEnde = $<HTMLInputElement>('#e-ende');
+eEnde.addEventListener('input', () => {
+  const v = eEnde.value.trim() === '' ? undefined : leseUhrzeit(eEnde.value);
+  if (v === null) return;
+  if (v === undefined) delete daten.einstellungen.standardEnde;
+  else daten.einstellungen.standardEnde = v;
+  einstellungGeaendert();
+});
 eStart.addEventListener('input', () => {
   const v = leseUhrzeit(eStart.value);
   if (v !== null) {
@@ -572,6 +606,7 @@ $('#btn-einstellungen').addEventListener('click', () => {
   schliesseMenu();
   renderArten();
   eStart.value = uhrzeit(daten.einstellungen.standardStart);
+  eEnde.value = daten.einstellungen.standardEnde !== undefined ? uhrzeit(daten.einstellungen.standardEnde) : '';
   eRueck.value = daten.einstellungen.standardRueckweg ? dauerEingabe(daten.einstellungen.standardRueckweg) : '';
   const soll = daten.einstellungen.sollzeit;
   eSoll.value = soll ? (soll % 60 === 0 ? String(soll / 60) : dauerEingabe(soll)) : '';

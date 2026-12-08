@@ -9,6 +9,8 @@ lässt sich als App installieren und funktioniert nach dem ersten Aufruf auch of
 
 - **Datum** oben wählen (‹ › oder auf das Datum tippen, „Heute“ springt zurück).
 - **Arbeitsbeginn** festlegen. Neue Tage starten mit der Vorgabe aus den Einstellungen.
+- **Arbeitsende** (optional) eintragen: Daneben und in der blauen Leiste steht, wie viel Zeit bis
+  dahin noch fehlt (bzw. wie weit es überschritten ist). Eine Vorgabe gibt es in den Einstellungen.
 - **+ Auftrag** legt einen Auftrag an: Auftragsart (NI01, NI02 …), Auftragsnummer,
   Örtlichkeit, Anlage, Wegezeit (Fahrt zum Auftragsort) und Arbeitszeit vor Ort, dazu eine
   Notiz. Für Örtlichkeit und Anlage schlägt die App beim Tippen frühere Einträge vor.

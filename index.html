@@ -51,6 +51,10 @@
             <input id="start" type="time" step="300" required />
           </label>
           <label class="field">
+            <span>Arbeitsende <em id="rest-kopf" class="rest"></em></span>
+            <input id="ende" type="time" step="300" />
+          </label>
+          <label class="field">
             <span>Rückweg <small>(nach letztem Auftrag)</small></span>
             <span class="dauer-eingabe">
               <button type="button" class="icon" data-schritt="-5" data-ziel="rueckweg" aria-label="5 Minuten weniger">−</button>
@@ -90,6 +94,7 @@
         <div><dt>Pause</dt><dd id="s-pause"></dd></div>
         <div><dt>Gesamt</dt><dd id="s-gesamt"></dd></div>
         <div id="s-soll-box"><dt>Soll</dt><dd id="s-soll"></dd></div>
+        <div id="s-rest-box" hidden><dt id="s-rest-titel">Bis Arbeitsende</dt><dd id="s-rest"></dd></div>
       </dl>
     </footer>
 
@@ -180,10 +185,11 @@
       <h3>Vorgaben für neue Tage</h3>
       <div class="row">
         <label class="field"><span>Arbeitsbeginn</span><input id="e-start" type="time" step="300" /></label>
+        <label class="field"><span>Arbeitsende</span><input id="e-ende" type="time" step="300" /></label>
         <label class="field"><span>Rückweg (min)</span><input id="e-rueckweg" type="text" inputmode="decimal" /></label>
         <label class="field"><span>Soll-Arbeitszeit</span><input id="e-soll" type="text" inputmode="decimal" placeholder="z. B. 8 oder 7,8" /></label>
       </div>
-      <p class="hinweis">Soll-Arbeitszeit inkl. Wege, ohne Pausen. Leer oder 0 blendet den Vergleich aus. Angaben ohne Komma unter 24 gelten als Stunden.</p>
+      <p class="hinweis">Soll-Arbeitszeit inkl. Wege, ohne Pausen. Leer oder 0 blendet den Vergleich aus. Angaben ohne Komma unter 24 gelten als Stunden. Leeres Arbeitsende = keine Vorgabe.</p>
 
       <h3>Abgleich über eigenen Gitea-Server (optional)</h3>
       <p class="hinweis">

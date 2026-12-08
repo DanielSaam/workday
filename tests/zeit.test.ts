@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { berechneTag, dauer, leseDauer, leseUhrzeit, uhrzeit, verschiebeDatum, datumLang, type Tag } from '../src/core/zeit';
-import { alsCsv, fuehreZusammen, leereDaten, leseDaten, treffer, vorschlaege } from '../src/core/daten';
+import { berechneTag, dauer, leseDauer, leseUhrzeit, uhrzeit, verschiebeDatum, datumLang, restBisEnde, type Tag } from '../src/core/zeit';
+import { alsCsv, fuehreZusammen, leereDaten, leseDaten, neuerTag, tagIstLeer, treffer, vorschlaege } from '../src/core/daten';
 
 const tag: Tag = {
   datum: '2026-12-08',
@@ -114,5 +114,40 @@ describe('Daten', () => {
     expect(treffer(tag, 'p3')!.map((e) => e.id)).toEqual(['a']);
     expect(treffer(tag, 'werk ni02')!.map((e) => e.id)).toEqual(['b']);
     expect(treffer(tag, 'gibtsnicht')).toEqual([]);
+  });
+});
+
+describe('Arbeitsende', () => {
+  const t = (start: number, ende: number | undefined, arbeit: number): Tag => ({
+    datum: '2026-12-08',
+    start,
+    rueckweg: 0,
+    ...(ende !== undefined ? { ende } : {}),
+    eintraege: [{ id: 'a', typ: 'auftrag', art: 'NI01', nummer: '', ort: '', anlage: '', wege: 0, arbeit, notiz: '' }],
+    notiz: '',
+  });
+
+  it('zeigt, wie viel bis zum Arbeitsende fehlt', () => {
+    expect(restBisEnde(t(420, 930, 360))).toBe(150);
+    expect(restBisEnde(t(420, 930, 540))).toBe(-30);
+    expect(restBisEnde(t(420, undefined, 60))).toBeNull();
+  });
+
+  it('Arbeitsende vor Beginn gilt für den Folgetag', () => {
+    expect(restBisEnde(t(1320, 360, 300))).toBe(180);
+  });
+
+  it('Vorgabe für neue Tage und Lesen/Schreiben', () => {
+    const d = leereDaten();
+    d.einstellungen.standardEnde = 930;
+    const neu = neuerTag('2026-12-09', d.einstellungen);
+    expect(neu.ende).toBe(930);
+    expect(tagIstLeer(neu, d.einstellungen)).toBe(true);
+    expect(tagIstLeer({ ...neu, ende: 960 }, d.einstellungen)).toBe(false);
+    d.tage['2026-12-09'] = { ...neu, ende: 960 };
+    const zurueck = leseDaten(JSON.stringify(d));
+    expect(zurueck.tage['2026-12-09'].ende).toBe(960);
+    expect(zurueck.einstellungen.standardEnde).toBe(930);
+    expect(leseDaten(JSON.stringify(leereDaten())).einstellungen.standardEnde).toBeUndefined();
   });
 });

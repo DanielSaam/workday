@@ -29,6 +29,8 @@ export interface Tag {
   start: number;
   /** Rückfahrt zum Betrieb / nach Hause nach dem letzten Auftrag (Minuten) */
   rueckweg: number;
+  /** Geplantes Arbeitsende (Minuten seit Mitternacht); fehlt = nicht gesetzt */
+  ende?: number;
   eintraege: Eintrag[];
   notiz: string;
   /** Zeitpunkt der letzten Änderung (ms), für den Abgleich zwischen Geräten */
@@ -93,6 +95,17 @@ export function berechneTag(tag: Tag): Tagesrechnung {
     summeWege += tag.rueckweg;
   }
   return { eintraege, rueckweg, feierabend: t, summeWege, summeArbeit, summePause, gesamt: summeWege + summeArbeit };
+}
+
+/**
+ * Zeit vom berechneten Feierabend bis zum geplanten Arbeitsende: positiv = so viel fehlt
+ * noch, negativ = Arbeitsende überschritten. Liegt das Arbeitsende vor dem Beginn, gilt der
+ * Folgetag (Nachtschicht). Ohne Arbeitsende → null.
+ */
+export function restBisEnde(tag: Tag, feierabend = berechneTag(tag).feierabend): number | null {
+  if (tag.ende === undefined) return null;
+  const ende = tag.ende < tag.start ? tag.ende + 1440 : tag.ende;
+  return ende - feierabend;
 }
 
 /** Minuten seit Mitternacht → „07:30“ (ab 24:00 mit „+1“ für den Folgetag). */

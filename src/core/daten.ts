@@ -15,6 +15,8 @@ export interface Einstellungen {
   standardStart: number;
   /** Vorgabe für die Rückfahrt neuer Tage (Minuten) */
   standardRueckweg: number;
+  /** Vorgabe für das Arbeitsende neuer Tage (Minuten); fehlt = keine */
+  standardEnde?: number;
   /** Soll-Arbeitszeit pro Tag inkl. Wege, ohne Pausen (Minuten); 0 = aus */
   sollzeit: number;
   /** Zeitpunkt der letzten Änderung (ms), für den Abgleich zwischen Geräten */
@@ -57,12 +59,12 @@ export function leereDaten(): Daten {
 }
 
 export function neuerTag(datum: string, e: Einstellungen): Tag {
-  return { datum, start: e.standardStart, rueckweg: e.standardRueckweg, eintraege: [], notiz: '' };
+  return { datum, start: e.standardStart, rueckweg: e.standardRueckweg, ...(e.standardEnde !== undefined ? { ende: e.standardEnde } : {}), eintraege: [], notiz: '' };
 }
 
 /** Ein Tag ohne Inhalt muss nicht gespeichert werden. */
 export function tagIstLeer(tag: Tag, e: Einstellungen): boolean {
-  return tag.eintraege.length === 0 && tag.notiz.trim() === '' && tag.start === e.standardStart && tag.rueckweg === e.standardRueckweg;
+  return tag.eintraege.length === 0 && tag.notiz.trim() === '' && tag.start === e.standardStart && tag.rueckweg === e.standardRueckweg && tag.ende === e.standardEnde;
 }
 
 export function neueId(): string {
@@ -91,6 +93,7 @@ function pruefeTag(datum: string, v: unknown): Tag | null {
     datum,
     start: Math.round(o.start),
     rueckweg: istZahl(o.rueckweg) ? Math.round(o.rueckweg) : 0,
+    ...(istZahl(o.ende) && o.ende < 1440 ? { ende: Math.round(o.ende) } : {}),
     eintraege: o.eintraege.map(pruefeEintrag).filter((e): e is Eintrag => e !== null),
     notiz: text(o.notiz),
     ...(istZahl(o.geaendert) ? { geaendert: o.geaendert } : {}),
@@ -155,6 +158,7 @@ export function leseDaten(json: string): Daten {
   }
   if (istZahl(e.standardStart) && e.standardStart < 1440) d.einstellungen.standardStart = e.standardStart;
   if (istZahl(e.standardRueckweg)) d.einstellungen.standardRueckweg = e.standardRueckweg;
+  if (istZahl(e.standardEnde) && e.standardEnde < 1440) d.einstellungen.standardEnde = Math.round(e.standardEnde);
   if (istZahl(e.sollzeit)) d.einstellungen.sollzeit = e.sollzeit;
   if (istZahl(e.geaendert)) d.einstellungen.geaendert = e.geaendert;
   if (o.geloescht && typeof o.geloescht === 'object') {
