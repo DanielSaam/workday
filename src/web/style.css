@@ -707,3 +707,41 @@ textarea {
 #dlg-bs-edit .add-buttons {
   margin: 8px 0;
 }
+.einsatz-zeiten {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 0 12px;
+  margin-top: 8px;
+}
+.einsatz-zeiten .zeitfeld:first-child {
+  grid-column: 1 / -1;
+}
+.zeit-eingabe {
+  display: flex;
+  gap: 6px;
+}
+.zeit-eingabe input {
+  flex: 1;
+  min-width: 0;
+}
+.zeit-eingabe .jetzt {
+  flex: 0 0 auto;
+  padding: 6px 10px;
+  font-size: 13px;
+}
+.einsatz .info {
+  font-style: normal;
+  font-weight: 600;
+  color: var(--weg);
+}
+.einsatz .info.lang {
+  color: var(--fehler);
+}
+.einsatz-summe {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.einsatz-summe:empty {
+  display: none;
+}

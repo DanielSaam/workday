@@ -248,7 +248,7 @@ HEADERS = Content-Type,User-Agent,Authorization</pre>
       </div>
       <p class="hinweis">
         Die Bereitschaft wird getrennt vom Arbeitstag gezählt. Stunden werden auf den Monat aufgeteilt, in dem sie liegen; Einsätze zählen
-        im Monat ihres Beginns. Einsatzzeit = Hinweg + Arbeit + Rückweg.
+        im Monat des Anrufs. Einsatzzeit = Anruf bis Ende; Wege = Anruf bis vor Ort + behoben bis Ende.
       </p>
     </dialog>
 
@@ -294,41 +294,40 @@ HEADERS = Content-Type,User-Agent,Authorization</pre>
             <button type="button" class="icon" data-aktion="loeschen" aria-label="Einsatz löschen" title="Einsatz löschen">✕</button>
           </span>
         </div>
-        <div class="row">
-          <label class="field"><span>Alarm / Abfahrt <em class="warnung"></em></span><input class="beginn" type="datetime-local" step="300" /></label>
+        <div class="einsatz-zeiten">
+          <label class="field zeitfeld">
+            <span>1. Anruf <em class="warnung"></em></span>
+            <span class="zeit-eingabe">
+              <input class="t-anruf" type="datetime-local" aria-label="Anruf" />
+              <button type="button" class="jetzt" data-zeit="anruf">Jetzt</button>
+            </span>
+          </label>
+          <label class="field zeitfeld">
+            <span>2. Vor Ort <em class="info i-vorOrt"></em></span>
+            <span class="zeit-eingabe">
+              <input class="t-vorOrt" type="time" aria-label="Vor Ort" />
+              <button type="button" class="jetzt" data-zeit="vorOrt">Jetzt</button>
+            </span>
+          </label>
+          <label class="field zeitfeld">
+            <span>3. Behoben <em class="info i-behoben"></em></span>
+            <span class="zeit-eingabe">
+              <input class="t-behoben" type="time" aria-label="Behoben" />
+              <button type="button" class="jetzt" data-zeit="behoben">Jetzt</button>
+            </span>
+          </label>
+          <label class="field zeitfeld">
+            <span>4. Ende <em class="info i-ende"></em></span>
+            <span class="zeit-eingabe">
+              <input class="t-ende" type="time" aria-label="Ende" />
+              <button type="button" class="jetzt" data-zeit="ende">Jetzt</button>
+            </span>
+          </label>
         </div>
+        <p class="einsatz-summe"></p>
         <div class="row ort-anlage">
           <input class="ort" type="text" list="dl-ort" autocomplete="off" placeholder="Örtlichkeit" aria-label="Örtlichkeit" />
           <input class="anlage" type="text" list="dl-anlage" autocomplete="off" placeholder="Anlage" aria-label="Anlage" />
-        </div>
-        <div class="row">
-          <label class="field">
-            <span>Hinweg <em class="zeit z-weg"></em></span>
-            <span class="dauer-eingabe">
-              <button type="button" class="icon" data-schritt="-5" aria-label="5 Minuten weniger">−</button>
-              <input class="wege" type="text" inputmode="decimal" autocomplete="off" placeholder="0" />
-              <span class="einheit">min</span>
-              <button type="button" class="icon" data-schritt="5" aria-label="5 Minuten mehr">+</button>
-            </span>
-          </label>
-          <label class="field">
-            <span>Arbeitszeit <em class="zeit z-arbeit"></em></span>
-            <span class="dauer-eingabe">
-              <button type="button" class="icon" data-schritt="-15" aria-label="15 Minuten weniger">−</button>
-              <input class="arbeit" type="text" inputmode="decimal" autocomplete="off" placeholder="0" />
-              <span class="einheit">min</span>
-              <button type="button" class="icon" data-schritt="15" aria-label="15 Minuten mehr">+</button>
-            </span>
-          </label>
-          <label class="field">
-            <span>Rückweg <em class="zeit z-rueck"></em></span>
-            <span class="dauer-eingabe">
-              <button type="button" class="icon" data-schritt="-5" aria-label="5 Minuten weniger">−</button>
-              <input class="rueckweg" type="text" inputmode="decimal" autocomplete="off" placeholder="0" />
-              <span class="einheit">min</span>
-              <button type="button" class="icon" data-schritt="5" aria-label="5 Minuten mehr">+</button>
-            </span>
-          </label>
         </div>
         <textarea class="notiz" rows="1" placeholder="Notiz zum Einsatz (Störung, Maßnahme …)" aria-label="Notiz zum Einsatz"></textarea>
       </li>

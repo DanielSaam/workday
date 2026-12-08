@@ -4,6 +4,8 @@ import {
   bereitschaftenAm,
   bereitschaftsMinuten,
   berechneEinsatz,
+  einsatzAusDauern,
+  folgeZeitpunkt,
   neueBereitschaft,
   plusMinuten,
   werteAus,
@@ -14,14 +16,11 @@ import { fuehreZusammen, gleicheAb, leereDaten, leseDaten, serialisiere } from '
 
 const einsatz = (beginn: string, wege = 30, arbeit = 60, rueckweg = 30): Einsatz => ({
   id: `e-${beginn}`,
-  beginn,
+  ...einsatzAusDauern(beginn, wege, arbeit, rueckweg),
   art: 'NI02',
   nummer: '4711',
   ort: 'Halle 2',
   anlage: 'Pumpe P3',
-  wege,
-  arbeit,
-  rueckweg,
   notiz: '',
 });
 
@@ -29,11 +28,27 @@ const bs = (id: string, beginn: string, ende: string, einsaetze: Einsatz[] = [],
 
 describe('Bereitschaft rechnen', () => {
   it('rechnet Einsatzzeiten über Mitternacht', () => {
-    const z = berechneEinsatz(einsatz('2026-12-08T23:30', 45, 90, 40));
-    expect(z.ankunft).toBe('2026-12-09T00:15');
-    expect(z.arbeitEnde).toBe('2026-12-09T01:45');
-    expect(z.zurueck).toBe('2026-12-09T02:25');
-    expect(z.gesamt).toBe(175);
+    const e = einsatz('2026-12-08T23:30', 45, 90, 40);
+    expect([e.vorOrt, e.behoben, e.ende]).toEqual(['2026-12-09T00:15', '2026-12-09T01:45', '2026-12-09T02:25']);
+    expect(berechneEinsatz(e)).toEqual({ anfahrt: 45, arbeit: 90, rueckweg: 40, gesamt: 175, reihenfolgeFalsch: false, offen: false });
+  });
+
+  it('laufender Einsatz: fehlende Zeitpunkte werden übersprungen', () => {
+    const e = { ...einsatz('2026-12-08T22:00'), behoben: '', ende: '' };
+    expect(berechneEinsatz(e)).toMatchObject({ anfahrt: 30, arbeit: 0, gesamt: 30, offen: true });
+    const ohneVorOrt = { ...einsatz('2026-12-08T22:00'), vorOrt: '' };
+    expect(berechneEinsatz(ohneVorOrt)).toMatchObject({ anfahrt: 0, arbeit: 90, rueckweg: 30, gesamt: 120 });
+  });
+
+  it('erkennt falsche Reihenfolge', () => {
+    const e = { ...einsatz('2026-12-08T22:00'), behoben: '2026-12-08T21:00' };
+    expect(berechneEinsatz(e).reihenfolgeFalsch).toBe(true);
+  });
+
+  it('Uhrzeit nach Mitternacht gehört zum Folgetag', () => {
+    expect(folgeZeitpunkt('2026-12-08T23:40', '00:15')).toBe('2026-12-09T00:15');
+    expect(folgeZeitpunkt('2026-12-08T23:40', '23:55')).toBe('2026-12-08T23:55');
+    expect(folgeZeitpunkt('2026-12-31T22:00', '01:00')).toBe('2027-01-01T01:00');
   });
 
   it('teilt die Dauer in Werktag und Wochenende', () => {
@@ -99,7 +114,7 @@ describe('Bereitschaft im Datenbestand', () => {
     d.bereitschaften.a = bs('a', '2026-12-08T16:00', '2026-12-09T07:00', [einsatz('2026-12-08T22:00')], 5);
     const roh = JSON.parse(serialisiere(d));
     roh.bereitschaften.kaputt = { beginn: 'gestern' };
-    roh.bereitschaften.a.einsaetze.push({ beginn: 'nie' });
+    roh.bereitschaften.a.einsaetze.push({ anruf: 'nie' });
     const neu = leseDaten(JSON.stringify(roh));
     expect(Object.keys(neu.bereitschaften)).toEqual(['a']);
     expect(neu.bereitschaften.a).toEqual(d.bereitschaften.a);
@@ -120,6 +135,13 @@ describe('Bereitschaft im Datenbestand', () => {
     expect(r.bereitschaften.c).toBeDefined();
   });
 
+  it('liest Einsätze der ersten Fassung (Beginn + Minuten)', () => {
+    const roh = { tage: {}, bereitschaften: { a: { beginn: '2026-12-08T16:00', ende: '2026-12-09T07:00', einsaetze: [{ id: 'x', beginn: '2026-12-08T23:40', art: 'NI01', nummer: '1', ort: '', anlage: '', wege: 35, arbeit: 90, rueckweg: 35, notiz: '' }] } } };
+    const e = leseDaten(JSON.stringify(roh)).bereitschaften.a.einsaetze[0];
+    expect(e).toMatchObject({ anruf: '2026-12-08T23:40', vorOrt: '2026-12-09T00:15', behoben: '2026-12-09T01:45', ende: '2026-12-09T02:20' });
+    expect(e).not.toHaveProperty('wege');
+  });
+
   it('Import übernimmt Bereitschaften', () => {
     const ziel = leereDaten();
     ziel.bereitschaftenGeloescht.a = 1;
@@ -137,6 +159,6 @@ describe('Bereitschaft im Datenbestand', () => {
     expect(zeilen).toHaveLength(3);
     expect(zeilen[1]).toContain('Bereitschaft;');
     expect(zeilen[1]).toContain(';15,00;15,00;0,00;');
-    expect(zeilen[2]).toBe('08.12.2026 16:00;09.12.2026 07:00;Einsatz;1;NI02;4711;Halle 2;Pumpe P3;08.12.2026 22:00;08.12.2026 22:30;30;08.12.2026 23:30;60;30;09.12.2026 00:00;120;;;;');
+    expect(zeilen[2]).toBe('08.12.2026 16:00;09.12.2026 07:00;Einsatz;1;NI02;4711;Halle 2;Pumpe P3;08.12.2026 22:00;08.12.2026 22:30;08.12.2026 23:30;09.12.2026 00:00;30;60;30;120;;;;');
   });
 });

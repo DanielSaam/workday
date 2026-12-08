@@ -28,8 +28,10 @@ Aufträge.
 
 **🔔 Bereitschaft** öffnet eine eigene Ansicht für den Bereitschaftsdienst, getrennt vom
 Arbeitstag und dessen Summen. Eine Bereitschaft hat Beginn und Ende (auch über Mitternacht oder
-eine ganze Woche) und beliebig viele **Einsätze**: Alarm/Abfahrt, Auftragsart, Auftragsnummer,
-Örtlichkeit, Anlage, Hinweg, Arbeitszeit, Rückweg und Notiz. Die Monatsübersicht zeigt die
+eine ganze Woche) und beliebig viele **Einsätze** mit Auftragsart, Auftragsnummer, Örtlichkeit,
+Anlage, Notiz und den Zeitpunkten **1. Anruf, 2. Vor Ort, 3. Behoben, 4. Ende** (je mit „Jetzt“-Knopf;
+Uhrzeiten nach Mitternacht zählen automatisch zum Folgetag). Daraus ergeben sich Anfahrt, Arbeit,
+Rückweg und Einsatzzeit. Die Monatsübersicht zeigt die
 Bereitschaftsstunden (aufgeteilt in Mo–Fr und Sa/So, über Monatsgrenzen hinweg anteilig),
 Anzahl der Einsätze sowie Wege-, Arbeits- und Einsatzzeit; „Monat als CSV“ exportiert sie für
 Excel. Liegt am gewählten Tag eine Bereitschaft, erscheint sie oben über dem Arbeitstag.

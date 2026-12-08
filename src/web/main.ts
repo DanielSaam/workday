@@ -5,7 +5,10 @@ import {
   bereitschaftsMinuten,
   berechneEinsatz,
   neueBereitschaft,
-  uhrzeitText,
+  EINSATZ_ZEITEN,
+  folgeZeitpunkt,
+  minutenZwischen,
+  type EinsatzZeit,
   werteAus,
   zeitpunktText,
   ZEITPUNKT,
@@ -772,7 +775,7 @@ function renderBsHinweis() {
       knopf.type = 'button';
       knopf.innerHTML = '<strong>🔔 Bereitschaft</strong><span></span><small></small>';
       knopf.children[1].textContent = `${zeitpunktText(b.beginn)} – ${zeitpunktText(b.ende)}`;
-      const heute = b.einsaetze.filter((e) => e.beginn.startsWith(aktuell)).length;
+      const heute = b.einsaetze.filter((e) => e.anruf.startsWith(aktuell)).length;
       knopf.children[2].textContent = `${anzahlEinsaetze(b.einsaetze.length)}${heute && heute !== b.einsaetze.length ? `, ${heute} an diesem Tag` : ''} · öffnen`;
       knopf.addEventListener('click', () => oeffneBs(b.id));
       return knopf;
@@ -789,7 +792,7 @@ function renderBsListe() {
   $('#bs-s-werktag').textContent = dauer(a.minuten.werktag);
   $('#bs-s-wochenende').textContent = dauer(a.minuten.wochenende);
   $('#bs-s-anzahl').textContent = String(a.einsaetze);
-  $('#bs-s-wege').textContent = dauer(a.wege + a.rueckweg);
+  $('#bs-s-wege').textContent = dauer(a.anfahrt + a.rueckweg);
   $('#bs-s-arbeit').textContent = dauer(a.arbeit);
   $('#bs-s-einsatz').textContent = dauer(a.einsatzzeit);
   const box = $('#bs-liste');
@@ -914,7 +917,7 @@ function renderEinsaetze() {
   if (!bs) return;
   const b = bs;
   fuelleVorschlaege();
-  b.einsaetze.sort((x, y) => x.beginn.localeCompare(y.beginn));
+  b.einsaetze.sort((x, y) => x.anruf.localeCompare(y.anruf));
   bsListe.replaceChildren();
   $('#bs-keine').hidden = b.einsaetze.length > 0;
   b.einsaetze.forEach((e, i) => {
@@ -927,15 +930,32 @@ function renderEinsaetze() {
       e.art = sel.value;
       sichereBs();
     });
-    const beginn = $<HTMLInputElement>('.beginn', li);
-    beginn.value = e.beginn;
-    beginn.addEventListener('input', () => {
-      const v = leseZeitpunkt(beginn);
-      if (v) {
-        e.beginn = v;
-        bsAenderung();
+    // Zeitpunkte: Anruf mit Datum, die übrigen nur Uhrzeit (über Mitternacht → Folgetag)
+    const felder = Object.fromEntries(EINSATZ_ZEITEN.map((k) => [k, $<HTMLInputElement>(`.t-${k}`, li)])) as Record<EinsatzZeit, HTMLInputElement>;
+    felder.anruf.value = e.anruf;
+    for (const k of EINSATZ_ZEITEN.slice(1)) felder[k].value = e[k].slice(11);
+    const uebernimm = () => {
+      const anruf = leseZeitpunkt(felder.anruf);
+      if (!anruf) return;
+      e.anruf = anruf;
+      let vorher = anruf;
+      for (const k of EINSATZ_ZEITEN.slice(1)) {
+        const uhr = felder[k].value.slice(0, 5);
+        e[k] = /^\d{2}:\d{2}$/.test(uhr) ? folgeZeitpunkt(vorher, uhr) : '';
+        if (e[k]) vorher = e[k];
       }
-    });
+      bsAenderung();
+    };
+    for (const k of EINSATZ_ZEITEN) felder[k].addEventListener('input', uebernimm);
+    for (const knopf of li.querySelectorAll<HTMLButtonElement>('button.jetzt')) {
+      knopf.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        const k = knopf.dataset.zeit as EinsatzZeit;
+        const jetzt = alsZeitpunkt(new Date());
+        felder[k].value = k === 'anruf' ? jetzt : jetzt.slice(11);
+        uebernimm();
+      });
+    }
     for (const feld of ['nummer', 'ort', 'anlage'] as const) {
       const inp = $<HTMLInputElement>(`.${feld}`, li);
       inp.value = e[feld];
@@ -944,9 +964,6 @@ function renderEinsaetze() {
         sichereBs();
       });
       if (feld !== 'nummer') inp.addEventListener('change', fuelleVorschlaege);
-    }
-    for (const feld of ['wege', 'arbeit', 'rueckweg'] as const) {
-      bindeDauer($<HTMLInputElement>(`.${feld}`, li), () => e[feld], (v) => (e[feld] = v), bsAenderung);
     }
     const notiz = $<HTMLTextAreaElement>('.notiz', li);
     notiz.value = e.notiz;
@@ -982,15 +999,33 @@ function rechneBs() {
   let wege = 0;
   let arbeit = 0;
   for (const e of bs.einsaetze) {
-    const li = bsListe.querySelector<HTMLElement>(`[data-id="${e.id}"]`);
-    wege += e.wege + e.rueckweg;
-    arbeit += e.arbeit;
-    if (!li) continue;
     const z = berechneEinsatz(e);
-    $('.z-weg', li).textContent = e.wege ? `${uhrzeitText(e.beginn, e.beginn)}–${uhrzeitText(z.ankunft, e.beginn)}` : '';
-    $('.z-arbeit', li).textContent = `${uhrzeitText(z.ankunft, e.beginn)}–${uhrzeitText(z.arbeitEnde, e.beginn)}`;
-    $('.z-rueck', li).textContent = e.rueckweg ? `bis ${uhrzeitText(z.zurueck, e.beginn)}` : '';
-    $('.warnung', li).textContent = e.beginn < bs.beginn || e.beginn > bs.ende ? 'außerhalb der Bereitschaft' : '';
+    wege += z.anfahrt + z.rueckweg;
+    arbeit += z.arbeit;
+    const li = bsListe.querySelector<HTMLElement>(`[data-id="${e.id}"]`);
+    if (!li) continue;
+    // Neben jedem Zeitpunkt: Dauer seit dem vorigen, bei anderem Tag das Datum
+    let vorher = e.anruf;
+    for (const k of EINSATZ_ZEITEN.slice(1)) {
+      const info = $(`.i-${k}`, li);
+      if (!e[k]) {
+        info.textContent = '';
+        continue;
+      }
+      const m = minutenZwischen(vorher, e[k]);
+      const tag = e[k].slice(0, 10) !== e.anruf.slice(0, 10) ? ` · ${zeitpunktText(e[k]).slice(0, 9)}` : '';
+      info.textContent = `+${dauer(m)}${tag}`;
+      info.classList.toggle('lang', m > 12 * 60);
+      vorher = e[k];
+    }
+    const teile = [
+      z.anfahrt && `Anfahrt ${dauer(z.anfahrt)}`,
+      z.arbeit && `Arbeit ${dauer(z.arbeit)}`,
+      z.rueckweg && `Rückweg ${dauer(z.rueckweg)}`,
+      `${z.offen ? 'bisher' : 'Gesamt'} ${dauer(z.gesamt)}`,
+    ].filter(Boolean);
+    $('.einsatz-summe', li).textContent = teile.join(' · ');
+    $('.warnung', li).textContent = e.anruf < bs.beginn || e.anruf > bs.ende ? 'außerhalb der Bereitschaft' : '';
   }
   $('#bs-e-anzahl').textContent = String(bs.einsaetze.length);
   $('#bs-e-wege').textContent = dauer(wege);
@@ -1000,14 +1035,12 @@ function rechneBs() {
 
 $('#btn-einsatz').addEventListener('click', () => {
   if (!bs) return;
-  const jetzt = new Date();
-  jetzt.setMinutes(Math.floor(jetzt.getMinutes() / 5) * 5);
-  const j = alsZeitpunkt(jetzt);
-  const letzter = [...bs.einsaetze].sort((a, b) => a.beginn.localeCompare(b.beginn)).at(-1);
+  const j = alsZeitpunkt(new Date());
+  const letzter = [...bs.einsaetze].sort((a, b) => a.anruf.localeCompare(b.anruf)).at(-1);
   // Während der Bereitschaft: jetzt; sonst nach dem letzten Einsatz bzw. zu Beginn
-  const beginn = j >= bs.beginn && j <= bs.ende ? j : letzter ? berechneEinsatz(letzter).zurueck : bs.beginn;
+  const anruf = j >= bs.beginn && j <= bs.ende ? j : letzter ? letzter.ende || letzter.behoben || letzter.vorOrt || letzter.anruf : bs.beginn;
   const art = letzter?.art ?? daten.einstellungen.auftragsarten[0]?.code ?? '';
-  const e: Einsatz = { id: neueId(), beginn, art, nummer: '', ort: '', anlage: '', wege: 0, arbeit: 0, rueckweg: 0, notiz: '' };
+  const e: Einsatz = { id: neueId(), anruf, vorOrt: '', behoben: '', ende: '', art, nummer: '', ort: '', anlage: '', notiz: '' };
   bs.einsaetze.push(e);
   sichereBs();
   renderEinsaetze();

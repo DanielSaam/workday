@@ -6,22 +6,30 @@
 import { csvFeld, type Daten } from './daten';
 import { datumKey, datumKurz, verschiebeDatum } from './zeit';
 
+/**
+ * Ein Einsatz während der Bereitschaft. Die Zeitpunkte werden nacheinander erfasst;
+ * „vorOrt“, „behoben“ und „ende“ dürfen leer sein, solange der Einsatz läuft.
+ */
 export interface Einsatz {
   id: string;
-  /** Alarmierung bzw. Abfahrt */
-  beginn: string;
+  /** Anruf / Alarmierung */
+  anruf: string;
+  /** Ankunft vor Ort */
+  vorOrt: string;
+  /** Störung behoben */
+  behoben: string;
+  /** Einsatzende (zurück) */
+  ende: string;
   art: string;
   nummer: string;
   ort: string;
   anlage: string;
-  /** Hinfahrt in Minuten */
-  wege: number;
-  /** Arbeitszeit vor Ort in Minuten */
-  arbeit: number;
-  /** Rückfahrt in Minuten */
-  rueckweg: number;
   notiz: string;
 }
+
+/** Die Zeitpunkte eines Einsatzes in ihrer Reihenfolge */
+export const EINSATZ_ZEITEN = ['anruf', 'vorOrt', 'behoben', 'ende'] as const;
+export type EinsatzZeit = (typeof EINSATZ_ZEITEN)[number];
 
 export interface Bereitschaft {
   id: string;
@@ -74,21 +82,51 @@ export function uhrzeitText(s: string, bezug: string): string {
   return s.slice(0, 10) === bezug.slice(0, 10) ? s.slice(11) : zeitpunktText(s);
 }
 
-export interface EinsatzZeiten {
-  /** Ankunft vor Ort */
-  ankunft: string;
-  /** Ende der Arbeit vor Ort */
-  arbeitEnde: string;
-  /** Zurück (nach Rückfahrt) */
-  zurueck: string;
-  /** Wege + Arbeit + Rückweg */
+export interface EinsatzDauern {
+  /** Anruf bis vor Ort (Reaktion + Anfahrt) */
+  anfahrt: number;
+  /** Vor Ort bis behoben */
+  arbeit: number;
+  /** Behoben bis Ende (Rückweg, Aufräumen) */
+  rueckweg: number;
+  /** Anruf bis zum letzten erfassten Zeitpunkt */
   gesamt: number;
+  /** Ein Zeitpunkt liegt vor dem vorigen */
+  reihenfolgeFalsch: boolean;
+  /** Noch nicht alle Zeitpunkte erfasst */
+  offen: boolean;
 }
 
-export function berechneEinsatz(e: Einsatz): EinsatzZeiten {
-  const ankunft = plusMinuten(e.beginn, e.wege);
-  const arbeitEnde = plusMinuten(ankunft, e.arbeit);
-  return { ankunft, arbeitEnde, zurueck: plusMinuten(arbeitEnde, e.rueckweg), gesamt: e.wege + e.arbeit + e.rueckweg };
+/** Abschnittsdauern aus den Zeitpunkten; fehlt ein Zeitpunkt, zählt der Abschnitt bis zum nächsten erfassten mit. */
+export function berechneEinsatz(e: Einsatz): EinsatzDauern {
+  const out: EinsatzDauern = { anfahrt: 0, arbeit: 0, rueckweg: 0, gesamt: 0, reihenfolgeFalsch: false, offen: !e.ende };
+  let letzter = e.anruf;
+  const abschnitte = [['vorOrt', 'anfahrt'], ['behoben', 'arbeit'], ['ende', 'rueckweg']] as const;
+  for (const [zeit, dauer] of abschnitte) {
+    if (!e[zeit]) continue;
+    const m = minutenZwischen(letzter, e[zeit]);
+    if (m < 0) out.reihenfolgeFalsch = true;
+    else out[dauer] = m;
+    letzter = e[zeit];
+  }
+  out.gesamt = out.anfahrt + out.arbeit + out.rueckweg;
+  return out;
+}
+
+/**
+ * Zeitpunkt aus einer Uhrzeit („HH:MM“), die auf `vorher` folgt: gleicher Tag,
+ * oder der nächste, wenn die Uhrzeit früher ist (Einsatz über Mitternacht).
+ */
+export function folgeZeitpunkt(vorher: string, uhr: string): string {
+  const tag = vorher.slice(0, 10);
+  return uhr >= vorher.slice(11) ? `${tag}T${uhr}` : `${verschiebeDatum(tag, 1)}T${uhr}`;
+}
+
+/** Ältere Einsätze (Beginn + Wege/Arbeit/Rückweg in Minuten) in Zeitpunkte umrechnen */
+export function einsatzAusDauern(beginn: string, wege: number, arbeit: number, rueckweg: number): Pick<Einsatz, EinsatzZeit> {
+  const vorOrt = plusMinuten(beginn, wege);
+  const behoben = plusMinuten(vorOrt, arbeit);
+  return { anruf: beginn, vorOrt, behoben, ende: plusMinuten(behoben, rueckweg) };
 }
 
 export interface BereitschaftsMinuten {
@@ -141,18 +179,23 @@ export interface BereitschaftsAuswertung {
   bereitschaften: Bereitschaft[];
   minuten: BereitschaftsMinuten;
   einsaetze: number;
-  wege: number;
+  /** Anruf bis vor Ort */
+  anfahrt: number;
+  /** Vor Ort bis behoben */
   arbeit: number;
+  /** Behoben bis Ende */
   rueckweg: number;
-  /** Wege + Arbeit + Rückwege aller Einsätze */
+  /** Anruf bis Ende, alle Einsätze */
   einsatzzeit: number;
 }
 
-/** Summen für einen Zeitraum (Tage `von` bis `bis`); Einsätze zählen nach ihrem Beginn */
+const imZeitraum = (e: Einsatz, von: string, bis: string) => e.anruf.slice(0, 10) >= von && e.anruf.slice(0, 10) <= bis;
+
+/** Summen für einen Zeitraum (Tage `von` bis `bis`); Einsätze zählen nach dem Tag des Anrufs */
 export function werteAus(daten: Daten, von: string, bis: string): BereitschaftsAuswertung {
-  const out: BereitschaftsAuswertung = { bereitschaften: [], minuten: { gesamt: 0, werktag: 0, wochenende: 0 }, einsaetze: 0, wege: 0, arbeit: 0, rueckweg: 0, einsatzzeit: 0 };
+  const out: BereitschaftsAuswertung = { bereitschaften: [], minuten: { gesamt: 0, werktag: 0, wochenende: 0 }, einsaetze: 0, anfahrt: 0, arbeit: 0, rueckweg: 0, einsatzzeit: 0 };
   for (const b of sortiert(Object.values(daten.bereitschaften))) {
-    const drin = b.einsaetze.filter((e) => e.beginn.slice(0, 10) >= von && e.beginn.slice(0, 10) <= bis);
+    const drin = b.einsaetze.filter((e) => imZeitraum(e, von, bis));
     if (!ueberschneidet(b, von, bis) && !drin.length) continue;
     out.bereitschaften.push(b);
     const m = bereitschaftsMinuten(b, von, bis);
@@ -160,13 +203,14 @@ export function werteAus(daten: Daten, von: string, bis: string): BereitschaftsA
     out.minuten.werktag += m.werktag;
     out.minuten.wochenende += m.wochenende;
     for (const e of drin) {
+      const d = berechneEinsatz(e);
       out.einsaetze++;
-      out.wege += e.wege;
-      out.arbeit += e.arbeit;
-      out.rueckweg += e.rueckweg;
+      out.anfahrt += d.anfahrt;
+      out.arbeit += d.arbeit;
+      out.rueckweg += d.rueckweg;
     }
   }
-  out.einsatzzeit = out.wege + out.arbeit + out.rueckweg;
+  out.einsatzzeit = out.anfahrt + out.arbeit + out.rueckweg;
   return out;
 }
 
@@ -192,21 +236,20 @@ const stunden = (n: number) => (n / 60).toFixed(2).replace('.', ',');
  * je Bereitschaft eine Summenzeile, darunter eine Zeile je Einsatz.
  */
 export function bereitschaftAlsCsv(daten: Daten, von: string, bis: string): string {
-  const kopf = ['Bereitschaft von', 'Bereitschaft bis', 'Typ', 'Nr.', 'Auftragsart', 'Auftragsnummer', 'Örtlichkeit', 'Anlage', 'Beginn', 'Ankunft', 'Wegezeit (min)', 'Arbeit bis', 'Arbeitszeit (min)', 'Rückweg (min)', 'Zurück', 'Einsatzzeit (min)', 'Bereitschaft (h)', 'davon Mo–Fr (h)', 'davon Sa/So (h)', 'Notiz'];
+  const kopf = ['Bereitschaft von', 'Bereitschaft bis', 'Typ', 'Nr.', 'Auftragsart', 'Auftragsnummer', 'Örtlichkeit', 'Anlage', 'Anruf', 'Vor Ort', 'Behoben', 'Ende', 'Anfahrt (min)', 'Arbeit (min)', 'Rückweg (min)', 'Einsatzzeit (min)', 'Bereitschaft (h)', 'davon Mo–Fr (h)', 'davon Sa/So (h)', 'Notiz'];
   const zeilen = [kopf];
-  const f = (s: string) => `${datumKurz(s.slice(0, 10))} ${s.slice(11)}`;
+  const f = (s: string) => (s ? `${datumKurz(s.slice(0, 10))} ${s.slice(11)}` : '');
   const a = werteAus(daten, von, bis);
   for (const b of a.bereitschaften) {
     const m = bereitschaftsMinuten(b, von, bis);
-    const drin = b.einsaetze.filter((e) => e.beginn.slice(0, 10) >= von && e.beginn.slice(0, 10) <= bis);
-    const summe = drin.reduce((s, e) => s + e.wege + e.arbeit + e.rueckweg, 0);
-    zeilen.push([f(b.beginn), f(b.ende), 'Bereitschaft', '', '', '', '', '', '', '', min(drin.reduce((s, e) => s + e.wege, 0)), '', min(drin.reduce((s, e) => s + e.arbeit, 0)), min(drin.reduce((s, e) => s + e.rueckweg, 0)), '', min(summe), stunden(m.gesamt), stunden(m.werktag), stunden(m.wochenende), b.notiz]);
-    [...drin]
-      .sort((x, y) => x.beginn.localeCompare(y.beginn))
-      .forEach((e, i) => {
-        const z = berechneEinsatz(e);
-        zeilen.push([f(b.beginn), f(b.ende), 'Einsatz', String(i + 1), e.art, e.nummer, e.ort, e.anlage, f(e.beginn), f(z.ankunft), min(e.wege), f(z.arbeitEnde), min(e.arbeit), min(e.rueckweg), f(z.zurueck), min(z.gesamt), '', '', '', e.notiz]);
-      });
+    const drin = b.einsaetze.filter((e) => imZeitraum(e, von, bis)).sort((x, y) => x.anruf.localeCompare(y.anruf));
+    const d = drin.map(berechneEinsatz);
+    const summe = (k: 'anfahrt' | 'arbeit' | 'rueckweg' | 'gesamt') => min(d.reduce((s, x) => s + x[k], 0));
+    zeilen.push([f(b.beginn), f(b.ende), 'Bereitschaft', '', '', '', '', '', '', '', '', '', summe('anfahrt'), summe('arbeit'), summe('rueckweg'), summe('gesamt'), stunden(m.gesamt), stunden(m.werktag), stunden(m.wochenende), b.notiz]);
+    drin.forEach((e, i) => {
+      const z = d[i];
+      zeilen.push([f(b.beginn), f(b.ende), 'Einsatz', String(i + 1), e.art, e.nummer, e.ort, e.anlage, f(e.anruf), f(e.vorOrt), f(e.behoben), f(e.ende), min(z.anfahrt), min(z.arbeit), min(z.rueckweg), min(z.gesamt), '', '', '', e.notiz]);
+    });
   }
-  return '﻿' + zeilen.map((z) => z.map(csvFeld).join(';')).join('\r\n') + '\r\n';
+  return '\ufeff' + zeilen.map((z) => z.map(csvFeld).join(';')).join('\r\n') + '\r\n';
 }

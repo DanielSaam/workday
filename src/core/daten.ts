@@ -2,7 +2,7 @@
  * Datenbestand der App: Einstellungen + alle Tage. Prüfen, Zusammenführen, CSV.
  */
 import { berechneTag, datumKurz, uhrzeit, type Eintrag, type Tag } from './zeit';
-import { ZEITPUNKT, type Bereitschaft, type Einsatz } from './bereitschaft';
+import { einsatzAusDauern, ZEITPUNKT, type Bereitschaft, type Einsatz } from './bereitschaft';
 
 export interface Auftragsart {
   code: string;
@@ -100,18 +100,22 @@ function pruefeTag(datum: string, v: unknown): Tag | null {
 function pruefeEinsatz(v: unknown): Einsatz | null {
   if (!v || typeof v !== 'object') return null;
   const o = v as Record<string, unknown>;
-  if (typeof o.beginn !== 'string' || !ZEITPUNKT.test(o.beginn)) return null;
-  const zahl = (x: unknown) => (istZahl(x) ? Math.round(x) : 0);
+  const zp = (x: unknown) => (typeof x === 'string' && ZEITPUNKT.test(x) ? x : '');
+  let zeiten: Pick<Einsatz, 'anruf' | 'vorOrt' | 'behoben' | 'ende'>;
+  if (zp(o.anruf)) {
+    zeiten = { anruf: zp(o.anruf), vorOrt: zp(o.vorOrt), behoben: zp(o.behoben), ende: zp(o.ende) };
+  } else if (zp(o.beginn)) {
+    // Erste Fassung (08.12.2026): Beginn + Dauern in Minuten
+    const zahl = (x: unknown) => (istZahl(x) ? Math.round(x) : 0);
+    zeiten = einsatzAusDauern(zp(o.beginn), zahl(o.wege), zahl(o.arbeit), zahl(o.rueckweg));
+  } else return null;
   return {
     id: typeof o.id === 'string' && o.id ? o.id : neueId(),
-    beginn: o.beginn,
+    ...zeiten,
     art: text(o.art),
     nummer: text(o.nummer),
     ort: text(o.ort),
     anlage: text(o.anlage),
-    wege: zahl(o.wege),
-    arbeit: zahl(o.arbeit),
-    rueckweg: zahl(o.rueckweg),
     notiz: text(o.notiz),
   };
 }
