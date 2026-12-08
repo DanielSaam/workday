@@ -32,10 +32,38 @@ Tag löschen.
 
 ### Wo liegen die Daten?
 
-Nur im Browser auf dem jeweiligen Gerät (localStorage), nichts geht an einen Server. PC und
+Im Browser auf dem jeweiligen Gerät (localStorage); an einen Server geht nur etwas, wenn man
+den Abgleich (unten) einrichtet. PC und
 Handy haben daher getrennte Daten. Zum Sichern oder Übertragen „Sicherung exportieren“ und am
 anderen Gerät „Sicherung importieren“: Tage aus der Datei ersetzen gleiche Tage, alle anderen
 bleiben.
+
+### Abgleich über eigenen Gitea-Server (optional)
+
+Damit Handy und PC dieselben Daten haben, kann jede Person in den **Einstellungen** ihren
+eigenen Gitea-Server eintragen: Server-Adresse, Repository (`besitzer/name`, am besten privat),
+Dateiname und ein persönliches Zugriffstoken (Gitea → Einstellungen → Anwendungen, Berechtigung
+*repository: Lesen und Schreiben*). Die App speichert dann alles als JSON-Datei in diesem Repo
+(Gitea-Contents-API) und gleicht ab: beim Öffnen, ein paar Sekunden nach jeder Änderung, alle
+5 Minuten und wenn wieder Netz da ist. Offline Erfasstes wird nachgeholt; der Wolken-Knopf oben
+zeigt den Stand und gleicht beim Antippen sofort ab.
+
+Zusammengeführt wird **pro Tag**: Die jüngere Änderung gewinnt, gelöschte Tage kommen nicht
+zurück. Nur wenn derselbe Tag auf zwei Geräten gleichzeitig bearbeitet wird, gilt die zuletzt
+gemachte Änderung. Das Token bleibt nur im Browser und steht nicht in der exportierten Sicherung.
+
+Der Gitea-Server muss Anfragen von der App-Adresse erlauben (CORS), einmalig in der `app.ini`:
+
+```ini
+[cors]
+ENABLED = true
+ALLOW_DOMAIN = https://danielsaam.github.io
+METHODS = GET,HEAD,POST,PUT,OPTIONS
+HEADERS = Content-Type,User-Agent,Authorization
+```
+
+Danach Gitea neu starten. Weitere Speicherorte (z. B. WebDAV) lassen sich in `src/core/sync.ts`
+über die Schnittstelle `SyncSpeicher` ergänzen.
 
 ### Als App installieren
 

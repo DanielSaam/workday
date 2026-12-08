@@ -16,12 +16,16 @@ export interface Einstellungen {
   standardRueckweg: number;
   /** Soll-Arbeitszeit pro Tag inkl. Wege, ohne Pausen (Minuten); 0 = aus */
   sollzeit: number;
+  /** Zeitpunkt der letzten Änderung (ms), für den Abgleich zwischen Geräten */
+  geaendert?: number;
 }
 
 export interface Daten {
   version: 1;
   einstellungen: Einstellungen;
   tage: Record<string, Tag>;
+  /** Gelöschte Tage mit Zeitpunkt (ms), damit der Abgleich sie nicht zurückholt */
+  geloescht: Record<string, number>;
 }
 
 export const STANDARD_ARTEN: Auftragsart[] = [
@@ -41,6 +45,7 @@ export function leereDaten(): Daten {
       sollzeit: 8 * 60,
     },
     tage: {},
+    geloescht: {},
   };
 }
 
@@ -81,6 +86,7 @@ function pruefeTag(datum: string, v: unknown): Tag | null {
     rueckweg: istZahl(o.rueckweg) ? Math.round(o.rueckweg) : 0,
     eintraege: o.eintraege.map(pruefeEintrag).filter((e): e is Eintrag => e !== null),
     notiz: text(o.notiz),
+    ...(istZahl(o.geaendert) ? { geaendert: o.geaendert } : {}),
   };
 }
 
@@ -106,6 +112,10 @@ export function leseDaten(json: string): Daten {
   if (istZahl(e.standardStart) && e.standardStart < 1440) d.einstellungen.standardStart = e.standardStart;
   if (istZahl(e.standardRueckweg)) d.einstellungen.standardRueckweg = e.standardRueckweg;
   if (istZahl(e.sollzeit)) d.einstellungen.sollzeit = e.sollzeit;
+  if (istZahl(e.geaendert)) d.einstellungen.geaendert = e.geaendert;
+  if (o.geloescht && typeof o.geloescht === 'object') {
+    for (const [datum, t] of Object.entries(o.geloescht as Record<string, unknown>)) if (istZahl(t)) d.geloescht[datum] = t;
+  }
   const tage = o.tage && typeof o.tage === 'object' ? (o.tage as Record<string, unknown>) : {};
   for (const [datum, v] of Object.entries(tage)) {
     const t = pruefeTag(datum, v);
@@ -118,14 +128,23 @@ export function leseDaten(json: string): Daten {
  * Import in den vorhandenen Bestand: Tage aus der Datei ersetzen gleiche Tage,
  * neue Auftragsarten kommen dazu. Liefert die Anzahl übernommener Tage.
  */
-export function fuehreZusammen(ziel: Daten, quelle: Daten): number {
+export function fuehreZusammen(ziel: Daten, quelle: Daten, jetzt = Date.now()): number {
   let n = 0;
   for (const [datum, tag] of Object.entries(quelle.tage)) {
-    ziel.tage[datum] = tag;
+    // Als neue Änderung markieren, damit der Import auch auf andere Geräte gelangt
+    ziel.tage[datum] = { ...tag, geaendert: jetzt };
+    delete ziel.geloescht[datum];
     n++;
   }
   const codes = new Set(ziel.einstellungen.auftragsarten.map((a) => a.code));
-  for (const a of quelle.einstellungen.auftragsarten) if (!codes.has(a.code)) ziel.einstellungen.auftragsarten.push(a);
+  let neueArt = false;
+  for (const a of quelle.einstellungen.auftragsarten) {
+    if (!codes.has(a.code)) {
+      ziel.einstellungen.auftragsarten.push(a);
+      neueArt = true;
+    }
+  }
+  if (neueArt) ziel.einstellungen.geaendert = jetzt;
   return n;
 }
 
@@ -189,4 +208,36 @@ export function treffer(tag: Tag, suche: string): Eintrag[] | null {
     const t = suchtext(e) + ' ' + tagText;
     return woerter.every((w) => t.includes(w));
   });
+}
+
+/**
+ * Abgleich zweier Stände (z. B. Gerät und Server). Pro Tag gewinnt die jüngere Änderung,
+ * ebenso bei den Einstellungen. Ein Löschen zählt als Änderung, damit gelöschte Tage
+ * nicht von einem anderen Gerät zurückkommen. Bei Gleichstand gewinnt `lokal`.
+ */
+export function gleicheAb(lokal: Daten, fern: Daten): Daten {
+  const out = leereDaten();
+  const el = lokal.einstellungen.geaendert ?? 0;
+  const ef = fern.einstellungen.geaendert ?? 0;
+  out.einstellungen = structuredClone(ef > el ? fern.einstellungen : lokal.einstellungen);
+  const alle = new Set([...Object.keys(lokal.tage), ...Object.keys(fern.tage), ...Object.keys(lokal.geloescht), ...Object.keys(fern.geloescht)]);
+  for (const datum of alle) {
+    type Kandidat = { zeit: number; tag: Tag | null };
+    const kandidaten: Kandidat[] = [];
+    // Reihenfolge = Vorrang bei Gleichstand: lokaler Tag, ferner Tag, Löschungen
+    if (lokal.tage[datum]) kandidaten.push({ zeit: lokal.tage[datum].geaendert ?? 0, tag: lokal.tage[datum] });
+    if (fern.tage[datum]) kandidaten.push({ zeit: fern.tage[datum].geaendert ?? 0, tag: fern.tage[datum] });
+    if (datum in lokal.geloescht) kandidaten.push({ zeit: lokal.geloescht[datum], tag: null });
+    if (datum in fern.geloescht) kandidaten.push({ zeit: fern.geloescht[datum], tag: null });
+    const sieger = kandidaten.reduce((a, b) => (b.zeit > a.zeit ? b : a));
+    if (sieger.tag) out.tage[datum] = structuredClone(sieger.tag);
+    else out.geloescht[datum] = sieger.zeit;
+  }
+  return out;
+}
+
+/** Feste Schreibweise (sortierte Tage), damit gleiche Stände gleichen Text ergeben */
+export function serialisiere(d: Daten): string {
+  const sortiert = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => a.localeCompare(b)));
+  return JSON.stringify({ version: d.version, einstellungen: d.einstellungen, tage: sortiert(d.tage), geloescht: sortiert(d.geloescht) }, null, 1);
 }

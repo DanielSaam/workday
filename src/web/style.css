@@ -553,3 +553,63 @@ textarea {
     box-shadow: none;
   }
 }
+
+/* Abgleich */
+.sync-status {
+  font-size: 13px;
+  padding: 6px 10px;
+}
+.sync-status.ok {
+  color: var(--pause);
+}
+.sync-status.offen {
+  color: var(--weg);
+}
+.sync-status.fehler {
+  color: var(--fehler);
+  border-color: var(--fehler);
+}
+.sync-status.laeuft span {
+  animation: blinken 1s infinite;
+}
+@keyframes blinken {
+  50% {
+    opacity: 0.3;
+  }
+}
+.sync-form input {
+  width: 100%;
+}
+.sync-meldung {
+  font-size: 13px;
+  margin: 0 0 8px;
+  min-height: 1em;
+}
+.sync-meldung.fehler {
+  color: var(--fehler);
+}
+.sync-meldung.ok {
+  color: var(--pause);
+}
+.dialog-buttons {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.anleitung summary {
+  cursor: pointer;
+  color: var(--accent);
+  margin-top: 12px;
+}
+.anleitung pre {
+  background: #eceef2;
+  padding: 8px;
+  border-radius: 6px;
+  overflow-x: auto;
+  font-size: 12px;
+}
+@media (max-width: 520px) {
+  .sync-status span {
+    display: none;
+  }
+}

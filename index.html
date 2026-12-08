@@ -16,6 +16,7 @@
       <h1>Arbeitstag</h1>
       <span class="subtitle">Aufträge, Wege- und Arbeitszeit</span>
       <div class="spacer"></div>
+      <button id="btn-sync" type="button" class="sync-status" title="Jetzt abgleichen" hidden>☁ <span></span></button>
       <button id="btn-verlauf" type="button" title="Alle gespeicherten Tage">Verlauf</button>
       <details class="menu" id="menu">
         <summary class="button" aria-label="Menü">☰ Menü</summary>
@@ -180,6 +181,42 @@
         <label class="field"><span>Soll-Arbeitszeit</span><input id="e-soll" type="text" inputmode="decimal" placeholder="z. B. 8 oder 7,8" /></label>
       </div>
       <p class="hinweis">Soll-Arbeitszeit inkl. Wege, ohne Pausen. Leer oder 0 blendet den Vergleich aus. Angaben ohne Komma unter 24 gelten als Stunden.</p>
+
+      <h3>Abgleich über eigenen Gitea-Server (optional)</h3>
+      <p class="hinweis">
+        Damit Handy und PC dieselben Daten haben: Die App legt alles als JSON-Datei in einem <b>privaten</b> Repository auf deinem
+        Gitea ab. Jede Person nutzt ihren eigenen Server bzw. ihr eigenes Repo. Ohne Eintrag bleibt alles nur auf diesem Gerät.
+      </p>
+      <form id="sync-form" class="sync-form" autocomplete="off">
+        <label class="field"><span>Server-Adresse</span><input id="s-url" type="url" placeholder="https://gitea.example.org" inputmode="url" /></label>
+        <div class="row">
+          <label class="field"><span>Repository (besitzer/name)</span><input id="s-repo" type="text" placeholder="max/arbeitszeit" autocapitalize="off" spellcheck="false" /></label>
+          <label class="field"><span>Datei</span><input id="s-datei" type="text" placeholder="arbeitstag.json" autocapitalize="off" spellcheck="false" /></label>
+        </div>
+        <label class="field"><span>Zugriffstoken</span><input id="s-token" type="password" placeholder="Token aus Gitea" autocomplete="off" /></label>
+        <p id="sync-meldung" class="sync-meldung" role="status"></p>
+        <div class="dialog-buttons">
+          <button type="submit" class="primary">Verbinden &amp; abgleichen</button>
+          <button type="button" id="btn-sync-aus" hidden>Abgleich ausschalten</button>
+        </div>
+      </form>
+      <details class="hinweis anleitung">
+        <summary>Anleitung: Repo, Token und Server einrichten</summary>
+        <ol>
+          <li>In Gitea ein neues, <b>privates</b> Repository anlegen (z. B. <code>arbeitszeit</code>), gern leer.</li>
+          <li>Gitea → Profilbild → <b>Einstellungen → Anwendungen → Token generieren</b>. Berechtigung
+            <b>repository: Lesen und Schreiben</b>, sonst nichts. Token kopieren und oben eintragen.</li>
+          <li>Der Server muss Anfragen von dieser Seite erlauben (CORS). Einmalig in der <code>app.ini</code> von Gitea:
+            <pre>[cors]
+ENABLED = true
+ALLOW_DOMAIN = <span class="origin"></span>
+METHODS = GET,HEAD,POST,PUT,OPTIONS
+HEADERS = Content-Type,User-Agent,Authorization</pre>
+            danach Gitea neu starten.</li>
+        </ol>
+        <p>Das Token bleibt nur in diesem Browser und ist nicht Teil der exportierten Sicherung. Bei gleichzeitigen Änderungen am
+          selben Tag auf zwei Geräten gilt die zuletzt gemachte Änderung.</p>
+      </details>
     </dialog>
 
     <datalist id="dl-ort"></datalist>

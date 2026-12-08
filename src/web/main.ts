@@ -1,4 +1,4 @@
-import { alsCsv, fuehreZusammen, leseDaten, neueId, neuerTag, tagIstLeer, treffer, vorschlaege } from '../core/daten';
+import { alsCsv, fuehreZusammen, gleicheAb, leseDaten, serialisiere, neueId, neuerTag, tagIstLeer, treffer, vorschlaege } from '../core/daten';
 import {
   berechneTag,
   datumKey,
@@ -13,11 +13,13 @@ import {
   type Eintrag,
   type Tag,
 } from '../core/zeit';
-import { gibDateiAus, lade, speichere } from './store';
+import { gibDateiAus, istOffen, lade, ladeSync, setzeOffen, speichere, speichereSync } from './store';
+import { KonfliktFehler, pruefeGitea, speicherFuer, synchronisiere, type SyncEinstellung } from '../core/sync';
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector(sel) as T;
 
 const daten = lade();
+let sync: SyncEinstellung | null = ladeSync();
 let aktuell = datumKey(new Date());
 let tag: Tag = holeTag(aktuell);
 
@@ -27,9 +29,31 @@ function holeTag(datum: string): Tag {
 
 /** Speichert den aktuellen Tag (leere Tage werden entfernt) */
 function sichere() {
-  if (tagIstLeer(tag, daten.einstellungen)) delete daten.tage[tag.datum];
-  else daten.tage[tag.datum] = structuredClone(tag);
+  const jetzt = Date.now();
+  if (tagIstLeer(tag, daten.einstellungen)) {
+    if (daten.tage[tag.datum]) daten.geloescht[tag.datum] = jetzt;
+    delete daten.tage[tag.datum];
+  } else {
+    tag.geaendert = jetzt;
+    daten.tage[tag.datum] = structuredClone(tag);
+    delete daten.geloescht[tag.datum];
+  }
+  speichereLokal();
+}
+
+/** Speichert im Gerät und stößt (falls eingerichtet) den Abgleich an */
+function speichereLokal() {
   speichere(daten);
+  if (sync) {
+    setzeOffen(true);
+    planeSync();
+  }
+}
+
+/** Einstellungen geändert: Zeitstempel setzen, damit der Abgleich die neueste Fassung nimmt */
+function einstellungGeaendert() {
+  daten.einstellungen.geaendert = Date.now();
+  speichereLokal();
 }
 
 // ---------- Datum ----------
@@ -337,12 +361,12 @@ $<HTMLInputElement>('#file-import').addEventListener('change', async (ev) => {
     const neu = leseDaten(await file.text());
     const vorher = structuredClone(daten);
     const n = fuehreZusammen(daten, neu);
-    speichere(daten);
+    speichereLokal();
     tag = holeTag(aktuell);
     renderAlles();
     meldung(`${n} ${n === 1 ? 'Tag' : 'Tage'} importiert`, () => {
       Object.assign(daten, vorher);
-      speichere(daten);
+      speichereLokal();
       tag = holeTag(aktuell);
       renderAlles();
     });
@@ -478,7 +502,7 @@ function renderArten() {
 }
 
 function speichereArten() {
-  speichere({ ...daten, einstellungen: { ...daten.einstellungen, auftragsarten: daten.einstellungen.auftragsarten.filter((a) => a.code) } });
+  einstellungGeaendert();
 }
 
 $('#btn-art-neu').addEventListener('click', () => {
@@ -499,7 +523,7 @@ eStart.addEventListener('input', () => {
   const v = leseUhrzeit(eStart.value);
   if (v !== null) {
     daten.einstellungen.standardStart = v;
-    speichere(daten);
+    einstellungGeaendert();
   }
 });
 eRueck.addEventListener('input', () => {
@@ -507,7 +531,7 @@ eRueck.addEventListener('input', () => {
   eRueck.classList.toggle('ungueltig', v === null);
   if (v !== null) {
     daten.einstellungen.standardRueckweg = v;
-    speichere(daten);
+    einstellungGeaendert();
   }
 });
 eSoll.addEventListener('input', () => {
@@ -517,7 +541,7 @@ eSoll.addEventListener('input', () => {
   eSoll.classList.toggle('ungueltig', v === null);
   if (v !== null) {
     daten.einstellungen.sollzeit = v;
-    speichere(daten);
+    einstellungGeaendert();
     rechne();
   }
 });
@@ -529,23 +553,192 @@ $('#btn-einstellungen').addEventListener('click', () => {
   eRueck.value = daten.einstellungen.standardRueckweg ? dauerEingabe(daten.einstellungen.standardRueckweg) : '';
   const soll = daten.einstellungen.sollzeit;
   eSoll.value = soll ? (soll % 60 === 0 ? String(soll / 60) : dauerEingabe(soll)) : '';
+  zeigeSyncFormular();
   $<HTMLDialogElement>('#dlg-einstellungen').showModal();
 });
 $<HTMLDialogElement>('#dlg-einstellungen').addEventListener('close', () => {
   // Leere Kürzel verwerfen, Auswahllisten aktualisieren
+  const vorher = daten.einstellungen.auftragsarten.length;
   daten.einstellungen.auftragsarten = daten.einstellungen.auftragsarten.filter((a) => a.code);
-  speichere(daten);
+  if (daten.einstellungen.auftragsarten.length !== vorher) einstellungGeaendert();
   if (tagIstLeer(tag, daten.einstellungen) || !daten.tage[tag.datum]) tag = holeTag(aktuell);
   renderAlles();
+});
+
+// ---------- Abgleich mit eigenem Server ----------
+
+const syncKnopf = $<HTMLButtonElement>('#btn-sync');
+let syncTimer = 0;
+let syncLaeuft = false;
+let syncNochmal = false;
+let letzterFehler = '';
+/** Server-Stand für den offenen Tag erst übernehmen, wenn gerade nicht getippt wird */
+let neuZeichnenNachEingabe = false;
+
+type SyncZustand = 'ok' | 'offen' | 'laeuft' | 'fehler';
+function zeigeSync(zustand: SyncZustand, text?: string) {
+  syncKnopf.hidden = !sync;
+  syncKnopf.className = `sync-status ${zustand}`;
+  const texte: Record<SyncZustand, string> = { ok: 'synchron', offen: 'nicht synchron', laeuft: 'gleiche ab …', fehler: 'Fehler' };
+  $('span', syncKnopf).textContent = texte[zustand];
+  syncKnopf.title = text ?? (zustand === 'fehler' ? letzterFehler : 'Jetzt abgleichen');
+}
+
+function planeSync(ms = 3000) {
+  if (!sync) return;
+  clearTimeout(syncTimer);
+  if (!syncLaeuft) zeigeSync('offen');
+  syncTimer = window.setTimeout(() => void gleicheJetztAb(), ms);
+}
+
+function tippt(): boolean {
+  const a = document.activeElement;
+  return !!a && a.closest('main') !== null && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName);
+}
+
+async function gleicheJetztAb(): Promise<boolean> {
+  if (!sync) return false;
+  clearTimeout(syncTimer);
+  if (syncLaeuft) {
+    syncNochmal = true;
+    return false;
+  }
+  if (!navigator.onLine) {
+    zeigeSync(istOffen() ? 'offen' : 'ok', 'Offline – wird nachgeholt, sobald wieder Netz da ist');
+    return false;
+  }
+  syncLaeuft = true;
+  zeigeSync('laeuft');
+  try {
+    const vorher = serialisiere(daten);
+    const tagVorher = JSON.stringify(daten.tage[aktuell] ?? null);
+    const r = await synchronisiere(structuredClone(daten), speicherFuer(sync));
+    // Während des Abgleichs Getipptes bleibt erhalten (jüngerer Zeitstempel gewinnt)
+    const stand = gleicheAb(daten, r.daten);
+    const geaendertWaehrenddessen = serialisiere(daten) !== vorher;
+    Object.assign(daten, stand);
+    speichere(daten);
+    setzeOffen(geaendertWaehrenddessen);
+    letzterFehler = '';
+    if (JSON.stringify(daten.tage[aktuell] ?? null) !== tagVorher && !geaendertWaehrenddessen) {
+      if (tippt()) neuZeichnenNachEingabe = true;
+      else {
+        tag = holeTag(aktuell);
+        renderAlles();
+      }
+    } else if (r.lokalGeaendert) {
+      fuelleVorschlaege();
+    }
+    zeigeSync(geaendertWaehrenddessen ? 'offen' : 'ok', `Zuletzt abgeglichen ${uhrzeit(new Date().getHours() * 60 + new Date().getMinutes())}`);
+    if (geaendertWaehrenddessen) syncNochmal = true;
+    return true;
+  } catch (e) {
+    letzterFehler = e instanceof KonfliktFehler ? 'Andere Geräte schreiben gerade gleichzeitig – später erneut.' : (e as Error).message;
+    zeigeSync('fehler');
+    return false;
+  } finally {
+    syncLaeuft = false;
+    if (syncNochmal) {
+      syncNochmal = false;
+      planeSync(1000);
+    }
+  }
+}
+
+document.addEventListener('focusout', () => {
+  setTimeout(() => {
+    if (neuZeichnenNachEingabe && !tippt()) {
+      neuZeichnenNachEingabe = false;
+      tag = holeTag(aktuell);
+      renderAlles();
+    }
+  }, 0);
+});
+
+syncKnopf.addEventListener('click', async () => {
+  const ok = await gleicheJetztAb();
+  if (ok) meldung('Abgleich fertig');
+  else if (letzterFehler) meldung(`Abgleich fehlgeschlagen: ${letzterFehler}`);
+});
+window.addEventListener('online', () => planeSync(500));
+// Alle 5 Minuten nachsehen, solange die App sichtbar ist (z. B. Änderungen vom PC)
+setInterval(() => {
+  if (document.visibilityState === 'visible') void gleicheJetztAb();
+}, 5 * 60 * 1000);
+
+// Formular in den Einstellungen
+const sUrl = $<HTMLInputElement>('#s-url');
+const sRepo = $<HTMLInputElement>('#s-repo');
+const sDatei = $<HTMLInputElement>('#s-datei');
+const sToken = $<HTMLInputElement>('#s-token');
+const sMeldung = $('#sync-meldung');
+$('.anleitung .origin').textContent = location.origin;
+
+function zeigeSyncFormular() {
+  sUrl.value = sync?.url ?? '';
+  sRepo.value = sync?.repo ?? '';
+  sDatei.value = sync?.datei ?? 'arbeitstag.json';
+  sToken.value = sync?.token ?? '';
+  $('#btn-sync-aus').hidden = !sync;
+  sMeldung.className = 'sync-meldung';
+  sMeldung.textContent = sync ? (letzterFehler ? `Letzter Abgleich fehlgeschlagen: ${letzterFehler}` : 'Abgleich ist eingerichtet.') : '';
+}
+
+$<HTMLFormElement>('#sync-form').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const neu: SyncEinstellung = { typ: 'gitea', url: sUrl.value.trim(), repo: sRepo.value.trim(), datei: sDatei.value.trim() || 'arbeitstag.json', token: sToken.value.trim() };
+  const problem = pruefeGitea(neu);
+  sMeldung.className = 'sync-meldung';
+  if (problem) {
+    sMeldung.classList.add('fehler');
+    sMeldung.textContent = problem;
+    return;
+  }
+  const alt = sync;
+  sync = neu;
+  setzeOffen(true);
+  sMeldung.textContent = 'Verbinde …';
+  const ok = await gleicheJetztAb();
+  if (ok) {
+    speichereSync(neu);
+    sMeldung.classList.add('ok');
+    sMeldung.textContent = `Verbunden, ${Object.keys(daten.tage).length === 1 ? "1 Tag" : `${Object.keys(daten.tage).length} Tage`} abgeglichen.`;
+    $('#btn-sync-aus').hidden = false;
+  } else {
+    sync = alt;
+    if (!alt) zeigeSync('ok');
+    syncKnopf.hidden = !sync;
+    sMeldung.classList.add('fehler');
+    sMeldung.textContent = `Nicht gespeichert: ${letzterFehler || 'Abgleich nicht möglich.'}`;
+  }
+});
+
+$('#btn-sync-aus').addEventListener('click', () => {
+  sync = null;
+  speichereSync(null);
+  setzeOffen(false);
+  syncKnopf.hidden = true;
+  zeigeSyncFormular();
+  sMeldung.textContent = 'Abgleich ausgeschaltet. Die Daten bleiben auf diesem Gerät und auf dem Server.';
 });
 
 // ---------- Start ----------
 
 renderAlles();
+if (sync) {
+  zeigeSync(istOffen() ? 'offen' : 'ok');
+  void gleicheJetztAb();
+}
 
-// Nach Mitternacht oder nach langer Pause im Hintergrund: Datum der Leiste aktualisieren
+// Nach Mitternacht oder nach langer Pause im Hintergrund: Datum der Leiste aktualisieren und abgleichen
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') zeigeDatum();
+  if (document.visibilityState === 'visible') {
+    zeigeDatum();
+    void gleicheJetztAb();
+  } else if (sync && istOffen()) {
+    // Beim Wegwischen der App noch schnell hochladen
+    void gleicheJetztAb();
+  }
 });
 
 // Offline-Betrieb und Installation als App (nur im fertigen Build, nicht im Entwicklungsserver)

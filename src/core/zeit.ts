@@ -31,6 +31,8 @@ export interface Tag {
   rueckweg: number;
   eintraege: Eintrag[];
   notiz: string;
+  /** Zeitpunkt der letzten Änderung (ms), für den Abgleich zwischen Geräten */
+  geaendert?: number;
 }
 
 export interface Abschnitt {
