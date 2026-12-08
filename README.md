@@ -1,0 +1,69 @@
+# Arbeitstag
+
+Webapp zum Protokollieren des Arbeitstags in der Instandhaltung: Aufträge nacheinander
+erfassen (Auftragsart, Auftragsnummer, Wegezeit, Arbeitszeit, Notiz), die App rechnet die
+Uhrzeiten automatisch durch und zeigt, wann Feierabend ist. Läuft am PC und auf Android,
+lässt sich als App installieren und funktioniert nach dem ersten Aufruf auch offline.
+
+## Bedienung
+
+- **Datum** oben wählen (‹ › oder auf das Datum tippen, „Heute“ springt zurück).
+- **Arbeitsbeginn** festlegen. Neue Tage starten mit der Vorgabe aus den Einstellungen.
+- **+ Auftrag** legt einen Auftrag an: Auftragsart (NI01, NI02 …), Auftragsnummer,
+  Wegezeit (Fahrt zum Auftragsort) und Arbeitszeit vor Ort, dazu eine Notiz.
+- **+ Pause** fügt eine Pause an der Stelle im Ablauf ein (mit ↑ ↓ verschiebbar).
+- **Rückweg** ist die Fahrt nach dem letzten Auftrag (zum Betrieb / nach Hause).
+- Jeder Eintrag beginnt, wenn der vorige endet. Neben „Wegezeit“ und „Arbeitszeit“ stehen die
+  berechneten Uhrzeiten; unten in der blauen Leiste Feierabend, Summen und der Vergleich zur
+  Soll-Arbeitszeit.
+
+Zeiten tippt man als Minuten (`45`), Stunden mit Komma (`1,5`) oder als `1:30`; die − / +
+Knöpfe ändern in 5- bzw. 15-Minuten-Schritten. Löschen lässt sich kurz rückgängig machen.
+
+**Verlauf** listet alle gespeicherten Tage mit Beginn, Feierabend und Monatssumme.
+
+**Menü:** Einstellungen (Auftragsarten bearbeiten, Vorgaben für Arbeitsbeginn, Rückweg,
+Soll-Arbeitszeit), Sicherung exportieren/importieren (JSON), Monat als CSV für Excel,
+Tag löschen.
+
+### Wo liegen die Daten?
+
+Nur im Browser auf dem jeweiligen Gerät (localStorage), nichts geht an einen Server. PC und
+Handy haben daher getrennte Daten. Zum Sichern oder Übertragen „Sicherung exportieren“ und am
+anderen Gerät „Sicherung importieren“: Tage aus der Datei ersetzen gleiche Tage, alle anderen
+bleiben.
+
+### Als App installieren
+
+- **Android (Chrome):** Seite öffnen → ⋮ → „Zum Startbildschirm hinzufügen“ / „App installieren“.
+- **PC (Chrome/Edge):** Installieren-Symbol rechts in der Adressleiste.
+
+## Entwicklung
+
+```sh
+npm install
+npm run dev        # Entwicklungsserver
+npm test           # Rechenlogik prüfen (vitest)
+npm run typecheck
+npm run build      # fertige Seite in dist/
+```
+
+Aufbau wie bei Stromplan: Vite + TypeScript ohne Framework. Rechenlogik in `src/core`
+(getestet in `tests/`), Oberfläche in `src/web`. Der Service Worker für den Offline-Betrieb
+entsteht beim Build (`vite.config.ts`).
+
+## GitHub Pages
+
+Der Workflow `.github/workflows/pages.yml` testet, baut und veröffentlicht bei jedem Push auf
+`main` nach **https://danielsaam.github.io/workday/**.
+
+Einmalig nötig: Repo → **Settings → Pages → Build and deployment → Source: „GitHub Actions“**.
+Danach startet jeder Push auf `main` die Veröffentlichung (Fortschritt unter „Actions“). Der
+Build nutzt relative Pfade und läuft deshalb unverändert unter dem Unterpfad `/workday/`.
+
+## Ideen für die nächsten Versionen
+
+- Uhrzeit eines Auftrags fest vorgeben (z. B. Termin um 13:00) statt nur Kette
+- Wochen-/Monatsübersicht mit Überstundenkonto
+- Auftragsnummern aus früheren Tagen vorschlagen
+- Druckansicht / PDF eines Tages

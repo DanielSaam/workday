@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content" />
+    <meta name="theme-color" content="#1f5fbf" />
+    <meta name="description" content="Arbeitstag protokollieren: Aufträge, Wege- und Arbeitszeit, Feierabend" />
+    <title>Arbeitstag</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="stylesheet" href="/src/web/style.css" />
+  </head>
+  <body>
+    <header class="toolbar">
+      <h1>Arbeitstag</h1>
+      <span class="subtitle">Aufträge, Wege- und Arbeitszeit</span>
+      <div class="spacer"></div>
+      <button id="btn-verlauf" type="button" title="Alle gespeicherten Tage">Verlauf</button>
+      <details class="menu" id="menu">
+        <summary class="button" aria-label="Menü">☰ Menü</summary>
+        <div class="menu-list" role="menu">
+          <button id="btn-einstellungen" type="button" role="menuitem">Einstellungen / Auftragsarten</button>
+          <button id="btn-export" type="button" role="menuitem">Sicherung exportieren (JSON)</button>
+          <label class="button" role="menuitem">Sicherung importieren…<input id="file-import" type="file" accept=".json,application/json" hidden /></label>
+          <button id="btn-csv" type="button" role="menuitem">Monat als CSV (Excel)</button>
+          <button id="btn-tag-loeschen" type="button" role="menuitem" class="danger-text">Diesen Tag löschen</button>
+        </div>
+      </details>
+    </header>
+
+    <nav class="datebar" aria-label="Datum">
+      <button id="btn-prev" type="button" class="icon" aria-label="Vorheriger Tag" title="Vorheriger Tag">‹</button>
+      <label class="datum">
+        <span id="datum-text"></span>
+        <input id="datum" type="date" aria-label="Datum wählen" />
+      </label>
+      <button id="btn-next" type="button" class="icon" aria-label="Nächster Tag" title="Nächster Tag">›</button>
+      <button id="btn-heute" type="button">Heute</button>
+    </nav>
+
+    <main>
+      <section class="card tag">
+        <div class="row">
+          <label class="field">
+            <span>Arbeitsbeginn</span>
+            <input id="start" type="time" step="300" required />
+          </label>
+          <label class="field">
+            <span>Rückweg <small>(nach letztem Auftrag)</small></span>
+            <span class="dauer-eingabe">
+              <button type="button" class="icon" data-schritt="-5" data-ziel="rueckweg" aria-label="5 Minuten weniger">−</button>
+              <input id="rueckweg" type="text" inputmode="decimal" autocomplete="off" placeholder="0" />
+              <span class="einheit">min</span>
+              <button type="button" class="icon" data-schritt="5" data-ziel="rueckweg" aria-label="5 Minuten mehr">+</button>
+            </span>
+          </label>
+        </div>
+        <label class="field">
+          <span>Notiz zum Tag</span>
+          <textarea id="tag-notiz" rows="2" placeholder="z. B. Fahrzeug, Kollegen, Besonderheiten"></textarea>
+        </label>
+      </section>
+
+      <ol id="eintraege" class="eintraege"></ol>
+
+      <div class="add-buttons">
+        <button id="btn-auftrag" type="button" class="primary">+ Auftrag</button>
+        <button id="btn-pause" type="button">+ Pause</button>
+      </div>
+
+      <p class="hinweis">
+        Zeiten als Minuten (<code>45</code>), Stunden mit Komma (<code>1,5</code>) oder <code>1:30</code>. Jeder Auftrag beginnt, wenn der vorige
+        endet. Die Daten liegen nur in diesem Browser auf diesem Gerät; zum Sichern oder Übertragen „Sicherung exportieren“.
+      </p>
+    </main>
+
+    <footer class="summe" aria-live="polite">
+      <div class="feierabend">
+        <span>Feierabend</span>
+        <strong id="s-feierabend">–</strong>
+      </div>
+      <dl>
+        <div><dt>Wege</dt><dd id="s-wege"></dd></div>
+        <div><dt>Arbeit</dt><dd id="s-arbeit"></dd></div>
+        <div><dt>Pause</dt><dd id="s-pause"></dd></div>
+        <div><dt>Gesamt</dt><dd id="s-gesamt"></dd></div>
+        <div id="s-soll-box"><dt>Soll</dt><dd id="s-soll"></dd></div>
+      </dl>
+    </footer>
+
+    <template id="tpl-auftrag">
+      <li class="card eintrag auftrag">
+        <div class="eintrag-kopf">
+          <span class="nr"></span>
+          <select class="art" aria-label="Auftragsart"></select>
+          <input class="nummer" type="text" inputmode="numeric" autocomplete="off" placeholder="Auftragsnummer" aria-label="Auftragsnummer" />
+          <span class="aktionen">
+            <button type="button" class="icon" data-aktion="hoch" aria-label="Nach oben" title="Nach oben">↑</button>
+            <button type="button" class="icon" data-aktion="runter" aria-label="Nach unten" title="Nach unten">↓</button>
+            <button type="button" class="icon" data-aktion="loeschen" aria-label="Löschen" title="Löschen">✕</button>
+          </span>
+        </div>
+        <div class="row">
+          <label class="field">
+            <span>Wegezeit <em class="zeit z-weg"></em></span>
+            <span class="dauer-eingabe">
+              <button type="button" class="icon" data-schritt="-5" data-ziel="wege" aria-label="5 Minuten weniger">−</button>
+              <input class="wege" type="text" inputmode="decimal" autocomplete="off" placeholder="0" />
+              <span class="einheit">min</span>
+              <button type="button" class="icon" data-schritt="5" data-ziel="wege" aria-label="5 Minuten mehr">+</button>
+            </span>
+          </label>
+          <label class="field">
+            <span>Arbeitszeit <em class="zeit z-arbeit"></em></span>
+            <span class="dauer-eingabe">
+              <button type="button" class="icon" data-schritt="-15" data-ziel="arbeit" aria-label="15 Minuten weniger">−</button>
+              <input class="arbeit" type="text" inputmode="decimal" autocomplete="off" placeholder="0" />
+              <span class="einheit">min</span>
+              <button type="button" class="icon" data-schritt="15" data-ziel="arbeit" aria-label="15 Minuten mehr">+</button>
+            </span>
+          </label>
+        </div>
+        <textarea class="notiz" rows="1" placeholder="Notiz zum Auftrag" aria-label="Notiz zum Auftrag"></textarea>
+      </li>
+    </template>
+
+    <template id="tpl-pause">
+      <li class="card eintrag pause">
+        <div class="eintrag-kopf">
+          <span class="nr">☕</span>
+          <strong>Pause</strong>
+          <em class="zeit z-pause"></em>
+          <span class="aktionen">
+            <button type="button" class="icon" data-aktion="hoch" aria-label="Nach oben" title="Nach oben">↑</button>
+            <button type="button" class="icon" data-aktion="runter" aria-label="Nach unten" title="Nach unten">↓</button>
+            <button type="button" class="icon" data-aktion="loeschen" aria-label="Löschen" title="Löschen">✕</button>
+          </span>
+        </div>
+        <div class="row">
+          <label class="field">
+            <span>Dauer</span>
+            <span class="dauer-eingabe">
+              <button type="button" class="icon" data-schritt="-15" data-ziel="dauer" aria-label="15 Minuten weniger">−</button>
+              <input class="dauer" type="text" inputmode="decimal" autocomplete="off" placeholder="0" />
+              <span class="einheit">min</span>
+              <button type="button" class="icon" data-schritt="15" data-ziel="dauer" aria-label="15 Minuten mehr">+</button>
+            </span>
+          </label>
+          <input class="notiz" type="text" placeholder="Notiz" aria-label="Notiz zur Pause" />
+        </div>
+      </li>
+    </template>
+
+    <dialog id="dlg-verlauf" class="dialog" aria-labelledby="dlg-verlauf-titel">
+      <div class="dialog-kopf">
+        <h2 id="dlg-verlauf-titel">Verlauf</h2>
+        <button type="button" class="icon" data-schliessen aria-label="Schließen" title="Schließen">✕</button>
+      </div>
+      <div id="verlauf-liste" class="verlauf"></div>
+    </dialog>
+
+    <dialog id="dlg-einstellungen" class="dialog" aria-labelledby="dlg-einst-titel">
+      <div class="dialog-kopf">
+        <h2 id="dlg-einst-titel">Einstellungen</h2>
+        <button type="button" class="icon" data-schliessen aria-label="Schließen" title="Schließen">✕</button>
+      </div>
+      <h3>Auftragsarten</h3>
+      <ul id="arten-liste" class="arten"></ul>
+      <button id="btn-art-neu" type="button">+ Auftragsart</button>
+      <h3>Vorgaben für neue Tage</h3>
+      <div class="row">
+        <label class="field"><span>Arbeitsbeginn</span><input id="e-start" type="time" step="300" /></label>
+        <label class="field"><span>Rückweg (min)</span><input id="e-rueckweg" type="text" inputmode="decimal" /></label>
+        <label class="field"><span>Soll-Arbeitszeit</span><input id="e-soll" type="text" inputmode="decimal" placeholder="z. B. 8 oder 7,8" /></label>
+      </div>
+      <p class="hinweis">Soll-Arbeitszeit inkl. Wege, ohne Pausen. Leer oder 0 blendet den Vergleich aus. Angaben ohne Komma unter 24 gelten als Stunden.</p>
+    </dialog>
+
+    <div id="toast" class="toast" role="status" hidden><span></span><button type="button">Rückgängig</button></div>
+    <script type="module" src="/src/web/main.ts"></script>
+  </body>
+</html>

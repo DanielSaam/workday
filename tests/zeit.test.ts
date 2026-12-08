@@ -1,0 +1,101 @@
+import { describe, expect, it } from 'vitest';
+import { berechneTag, dauer, leseDauer, leseUhrzeit, uhrzeit, verschiebeDatum, datumLang, type Tag } from '../src/core/zeit';
+import { alsCsv, fuehreZusammen, leereDaten, leseDaten } from '../src/core/daten';
+
+const tag: Tag = {
+  datum: '2026-12-08',
+  start: 7 * 60,
+  rueckweg: 20,
+  notiz: '',
+  eintraege: [
+    { id: 'a', typ: 'auftrag', art: 'NI01', nummer: '4711', wege: 25, arbeit: 90, notiz: '' },
+    { id: 'p', typ: 'pause', dauer: 30, notiz: '' },
+    { id: 'b', typ: 'auftrag', art: 'NI02', nummer: '4712', wege: 15, arbeit: 120, notiz: 'Pumpe getauscht' },
+  ],
+};
+
+describe('Auftragskette', () => {
+  it('jeder Eintrag beginnt, wenn der vorige endet', () => {
+    const r = berechneTag(tag);
+    expect(r.eintraege[0].weg).toEqual({ von: 420, bis: 445 });
+    expect(r.eintraege[0].haupt).toEqual({ von: 445, bis: 535 });
+    expect(r.eintraege[1].haupt).toEqual({ von: 535, bis: 565 });
+    expect(r.eintraege[2].weg).toEqual({ von: 565, bis: 580 });
+    expect(r.eintraege[2].haupt).toEqual({ von: 580, bis: 700 });
+    expect(r.rueckweg).toEqual({ von: 700, bis: 720 });
+    expect(uhrzeit(r.feierabend)).toBe('12:00');
+    expect(r.summeWege).toBe(60);
+    expect(r.summeArbeit).toBe(210);
+    expect(r.summePause).toBe(30);
+    expect(r.gesamt).toBe(270);
+  });
+
+  it('ohne Einträge ist Feierabend = Start', () => {
+    expect(berechneTag({ ...tag, eintraege: [], rueckweg: 0 }).feierabend).toBe(420);
+  });
+});
+
+describe('Zeiten lesen und schreiben', () => {
+  it.each([
+    ['45', 45],
+    ['45 min', 45],
+    ['1:30', 90],
+    ['1,5', 90],
+    ['0.25', 15],
+    ['1,5h', 90],
+    ['2 h', 120],
+    ['1h 20', 80],
+    ['1h20m', 80],
+    ['', 0],
+    ['abc', null],
+    ['1:75', null],
+  ])('Dauer %s → %s', (t, m) => expect(leseDauer(t)).toBe(m));
+
+  it('Uhrzeiten', () => {
+    expect(leseUhrzeit('6:45')).toBe(405);
+    expect(leseUhrzeit('7')).toBe(420);
+    expect(leseUhrzeit('25:00')).toBeNull();
+    expect(uhrzeit(405)).toBe('06:45');
+    expect(uhrzeit(1440 + 30)).toBe('00:30 (+1)');
+    expect(dauer(45)).toBe('45 min');
+    expect(dauer(135)).toBe('2:15 h');
+    expect(dauer(-30)).toBe('−30 min');
+  });
+
+  it('Datum', () => {
+    expect(verschiebeDatum('2026-12-31', 1)).toBe('2027-01-01');
+    expect(datumLang('2026-12-08')).toBe('Dienstag, 08.12.2026');
+  });
+});
+
+describe('Daten', () => {
+  it('Export und Import ergeben denselben Bestand', () => {
+    const d = leereDaten();
+    d.tage[tag.datum] = tag;
+    expect(leseDaten(JSON.stringify(d))).toEqual(d);
+  });
+
+  it('Import ersetzt gleiche Tage und ergänzt Auftragsarten', () => {
+    const ziel = leereDaten();
+    ziel.tage['2026-12-07'] = { ...tag, datum: '2026-12-07' };
+    const quelle = leereDaten();
+    quelle.tage[tag.datum] = tag;
+    quelle.einstellungen.auftragsarten.push({ code: 'NI09', bezeichnung: 'Test' });
+    expect(fuehreZusammen(ziel, quelle)).toBe(1);
+    expect(Object.keys(ziel.tage).sort()).toEqual(['2026-12-07', '2026-12-08']);
+    expect(ziel.einstellungen.auftragsarten.map((a) => a.code)).toContain('NI09');
+  });
+
+  it('unbrauchbare Dateien werden abgelehnt', () => {
+    expect(() => leseDaten('kein json')).toThrow();
+    expect(() => leseDaten('{"a":1}')).toThrow();
+  });
+
+  it('CSV enthält Zeiten und maskiert Semikolons', () => {
+    const d = leereDaten();
+    d.tage[tag.datum] = { ...tag, notiz: 'a; b' };
+    const csv = alsCsv(d);
+    expect(csv).toContain('08.12.2026;1;Auftrag;NI01;4711;07:00;07:25;25;07:25;08:55;90;');
+    expect(csv).toContain('"a; b"');
+  });
+});
